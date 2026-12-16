@@ -1,4 +1,4 @@
-const CACHE_NAME = "yuejp-pwa-v3";
+const CACHE_NAME = "yuejp-pwa-v7";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
@@ -36,26 +36,26 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
 
-  // Never cache Gemini API calls
-  if (url.hostname.includes("generativelanguage.googleapis.com")) {
+  // Never intercept AI API calls
+  if (url.origin !== self.location.origin) {
     return;
   }
 
-  // Cache-first for app shell & offline phrasebook
-  if (event.request.method === "GET" && url.origin === self.location.origin) {
+  // Network-first for same-origin app assets so GitHub Pages updates appear immediately,
+  // with full offline cache fallback on planes / subways.
+  if (event.request.method === "GET") {
     event.respondWith(
-      caches.match(event.request).then((cached) => {
-        if (cached) return cached;
-        return fetch(event.request)
-          .then((response) => {
-            if (response && response.status === 200) {
-              const copy = response.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
-            }
-            return response;
-          })
-          .catch(() => caches.match("./index.html"));
-      })
+      fetch(event.request)
+        .then((response) => {
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return response;
+        })
+        .catch(() =>
+          caches.match(event.request).then((cached) => cached || caches.match("./index.html"))
+        )
     );
   }
 });

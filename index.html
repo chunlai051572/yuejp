@@ -40,8 +40,8 @@
     <!-- API Key Setup Prompt Banner -->
     <div class="api-banner hidden" id="apiBanner">
       <div class="api-banner-text">
-        <strong>先填入 Gemini API Key</strong>
-        <span>即可啟用地道廣東話⇄日文 AI 翻譯、錄音直譯及影相譯餐牌（短句庫離線隨時可用）</span>
+        <strong>先設定 AI 服務商同 API Key</strong>
+        <span>支援 OpenRouter（香港/日本通用）、Google Gemini 同阿里雲百煉（短句庫離線隨時可用）</span>
       </div>
       <button type="button" class="btn btn-primary btn-sm" id="btnBannerSetup">立即設定</button>
     </div>
@@ -147,7 +147,7 @@
         <!-- Loading Skeleton -->
         <div class="card loading-card hidden" id="translateLoading">
           <div class="spinner"></div>
-          <span id="loadingMessage">Gemini 翻譯緊，等一陣…</span>
+          <span id="loadingMessage">AI 翻譯緊，等一陣…</span>
         </div>
 
         <!-- Recent History -->
@@ -252,7 +252,7 @@
         <!-- Camera Loading -->
         <div class="card loading-card hidden" id="cameraLoading">
           <div class="spinner"></div>
-          <span>Gemini 睇緊張相，幫你逐樣解讀…</span>
+          <span id="cameraLoadingMsg">AI 睇緊張相，幫你逐樣解讀…</span>
         </div>
 
         <!-- Camera Results -->
@@ -323,37 +323,57 @@
   <div class="modal-backdrop hidden" id="settingsModal" role="dialog" aria-modal="true" aria-label="應用程式設定">
     <div class="modal-sheet">
       <div class="modal-header">
-        <h2>設定 Gemini API 與偏好</h2>
+        <h2>AI 服務商與偏好設定</h2>
         <button type="button" class="icon-btn" id="btnCloseSettings" aria-label="關閉設定">✕</button>
       </div>
 
       <div class="modal-body">
         <div class="form-group">
-          <label for="inputApiKey">Gemini API Key</label>
+          <label for="selectProvider">AI 服務商（每個平台獨立記住 Key，隨時一鍵切換）</label>
+          <select id="selectProvider">
+            <option value="openrouter">OpenRouter（推薦・香港＋日本＋GitHub Pages 零障礙）</option>
+            <option value="gemini">Google Gemini（日本本地卡／Wi-Fi 免費直用・支援錄音＋餐牌）</option>
+            <option value="dashscope">阿里雲百煉（通義千問 Qwen・自動文字＋餐牌視覺）</option>
+          </select>
+          <p class="provider-tip" id="providerTip"></p>
+        </div>
+
+        <div class="form-group hidden" id="dashscopeRegionGroup">
+          <label for="selectDashscopeRegion">阿里雲百煉地區節點</label>
+          <select id="selectDashscopeRegion">
+            <option value="intl">國際版（新加坡 dashscope-intl.aliyuncs.com・香港帳戶推薦）</option>
+            <option value="cn">中國大陸版（北京 dashscope.aliyuncs.com）</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="inputApiKey" id="labelApiKey">API Key</label>
           <div class="key-input-row">
-            <input type="password" id="inputApiKey" placeholder="AIza..." autocomplete="off" />
+            <input type="password" id="inputApiKey" placeholder="sk-or-v1-..." autocomplete="off" />
             <button type="button" class="btn btn-secondary btn-sm" id="btnToggleKey">顯示</button>
           </div>
           <p class="help-text">
-            Key 只會安全儲存於你呢部機嘅瀏覽器 `localStorage`，直接連去 Google Gemini API，唔會經過任何第三方伺服器。
-            <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">前往 Google AI Studio 免費申請 Key ↗</a>
+            Key 只會安全儲存於你呢部機嘅瀏覽器 <code>localStorage</code>，唔會經過任何第三方伺服器。
+            <a id="linkKeyHelp" href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">前往建立 API Key ↗</a>
           </p>
         </div>
 
         <div class="form-group">
           <div class="label-row">
-            <label for="selectModel">Gemini 模型</label>
+            <label for="selectModel" id="labelSelectModel">翻譯模型</label>
             <button type="button" class="text-btn" id="btnFetchModels">🔄 測試 Key 並載入可用模型</button>
           </div>
-          <select id="selectModel">
-            <option value="gemini-2.5-flash">gemini-2.5-flash（相容快速）</option>
-            <option value="gemini-3-flash-preview">gemini-3-flash-preview（新一代快速）</option>
-            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite（超快低成本）</option>
-            <option value="gemini-3.8-flash">gemini-3.8-flash（最新多模態）</option>
-            <option value="custom">自訂模型名稱…</option>
-          </select>
-          <input type="text" id="inputCustomModel" class="hidden mt-8" placeholder="輸入完整模型 ID，例如 gemini-2.5-flash" />
+          <select id="selectModel"></select>
+          <input type="text" id="inputCustomModel" class="hidden mt-8" placeholder="輸入完整模型 ID" />
           <div class="test-status hidden" id="modelTestStatus"></div>
+        </div>
+
+        <div class="form-group hidden" id="visionModelGroup">
+          <label for="selectVisionModel">影相餐牌專用視覺模型（自動切換）</label>
+          <select id="selectVisionModel">
+            <option value="qwen-vl-plus">qwen-vl-plus（推薦・日本餐牌解讀）</option>
+            <option value="qwen-vl-max">qwen-vl-max（高精度視覺）</option>
+          </select>
         </div>
 
         <div class="form-group">
