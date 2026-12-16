@@ -1,0 +1,227 @@
+/**
+ * Gemini API Client for Authentic Hong Kong Cantonese <-> Japanese Travel Translation
+ */
+
+const API_BASE = "https://generativelanguage.googleapis.com/v1beta";
+
+const TONE_MAP = {
+  polite: "禮貌敬語（です／ます體，適合日本餐廳、商店、車站與陌生人對話）",
+  casual: "輕鬆自然口語（適合朋友、居酒屋、親切交流）",
+  "extra-polite": "非常客氣有禮嘅請求語氣（例如 恐れ入りますが、〜していただけますでしょうか）",
+};
+
+function extractJson(text) {
+  if (!text) throw new Error("Gemini 冇回傳內容");
+  const trimmed = text.trim();
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    const match = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    if (match) return JSON.parse(match[1].trim());
+    const start = trimmed.indexOf("{");
+    const end = trimmed.lastIndexOf("}");
+    if (start !== -1 && end !== -1) {
+      return JSON.parse(trimmed.slice(start, end + 1));
+    }
+    throw new Error("回傳格式解析失敗，請再試一次");
+  }
+}
+
+async function callGemini({ apiKey, model, parts, systemInstruction, temperature = 0.25 }) {
+  if (!apiKey) {
+    throw new Error("請先喺右上角設定填入你嘅 Gemini API Key");
+  }
+  const cleanModel = (model || "gemini-2.5-flash").replace(/^models\//, "");
+  const url = `${API_BASE}/models/${encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  const payload = {
+    system_instruction: {
+      parts: [{ text: systemInstruction }],
+    },
+    contents: [
+      {
+        role: "user",
+        parts,
+      },
+    ],
+    generationConfig: {
+      temperature,
+      responseMimeType: "application/json",
+    },
+  };
+
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = data?.error?.message || `HTTP ${res.status}`;
+    if (res.status === 404) {
+      throw new Error(`模型「${cleanModel}」目前唔可用，請去設定撳「測試 Key 並載入可用模型」揀返可用模型。(${msg})`);
+    }
+    if (res.status === 400 || res.status === 403) {
+      throw new Error(`API Key 無效或權限不足：${msg}`);
+    }
+    if (res.status === 429) {
+      throw new Error("API 請求太頻密或額度已滿，請稍等幾秒再試。");
+    }
+    throw new Error(`Gemini API 錯誤：${msg}`);
+  }
+
+  const candidateText = data?.candidates?.[0]?.content?.parts
+    ?.map((p) => p.text || "")
+    .join("")
+    .trim();
+
+  return extractJson(candidateText);
+}
+
+/**
+ * Fetch available generateContent models for the user's API key
+ */
+export async function fetchAvailableModels(apiKey) {
+  if (!apiKey) throw new Error("請先輸入 API Key");
+  const url = `${API_BASE}/models?key=${encodeURIComponent(apiKey)}`;
+  const res = await fetch(url);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error?.message || `驗證失敗 (HTTP ${res.status})`);
+  }
+
+  const models = (data.models || [])
+    .filter((m) =>
+      Array.isArray(m.supportedGenerationMethods) &&
+      m.supportedGenerationMethods.includes("generateContent") &&
+      /gemini/i.test(m.name) &&
+      !/embedding|imagen|veo|tts|aqa/i.test(m.name)
+    )
+    .map((m) => ({
+      id: m.name.replace(/^models\//, ""),
+      displayName: m.displayName || m.name.replace(/^models\//, ""),
+    }));
+
+  // Prioritize fast multimodal flash models at the top
+  models.sort((a, b) => {
+    const score = (id) => {
+      let s = 0;
+      if (/flash/i.test(id)) s += 100;
+      if (/lite/i.test(id)) s += 10;
+      if (/3\.8|3\.7|3\.6|3\.5|3-flash|2\.5-flash/.test(id)) s += 50;
+      if (/exp|preview/i.test(id)) s -= 5;
+      return s;
+    };
+    return score(b.id) - score(a.id);
+  });
+
+  return models;
+}
+
+const TRANSLATION_SYSTEM_PROMPT = `你係一位精通「香港地道廣東話口語」同「日本旅遊實戰日語」嘅即時傳譯專家。
+
+嚴格規則：
+1. 廣東話 → 日文：
+   - 準確理解香港口語同飲食購物術語（例如：走冰=氷抜き、走蔥=ネギ抜き、埋單=お会計、唔該=すみません、有冇位=席は空いていますか、幾錢=いくらですか、碌卡=クレジットカード、打包=持ち帰り、免稅=免税、唔食牛/豬=牛肉/豚肉が食べられません）。
+   - 翻譯出自然、地道、日本人一聽就明嘅日文，唔好生硬直譯。
+2. 日文 → 廣東話：
+   - 必須用自然地道嘅香港廣東話口語輸出（使用「係、唔、嘅、咗、啲、佢、冇、邊度、幾錢」等），絕對唔好用生硬書面語或普通話詞彙。
+3. 讀音標註：
+   - 無論翻譯方向係邊邊，只要句中涉及日文（原文或者譯文），都必須提供該日文句子嘅完整平假名（hiragana，唔好留任何漢字，數字用讀音寫出）同埋清晰易讀嘅羅馬音（romaji，詞之間用空格分隔）。
+4. 必須只輸出嚴格 JSON，格式如下：
+{
+  "detectedLang": "yue 或 ja",
+  "sourceText": "整理後嘅原文",
+  "targetText": "地道翻譯結果",
+  "hiragana": "日文句嘅純平假名讀音（方便香港人照讀）",
+  "romaji": "日文句嘅羅馬音（例如 sumimasen, okaikei onegaishimasu）",
+  "cantoneseNote": "一句簡短嘅廣東話實用小貼士（如禮儀、點餐補充；如無特別需要可留空字串）",
+  "alternatives": [
+    { "text": "另一種更簡短或常用嘅日文/廣東話講法", "romaji": "若是日文請附羅馬音，否則留空" }
+  ]
+}`;
+
+export async function translateText({ apiKey, model, text, direction, tone = "polite" }) {
+  const dirInstruction =
+    direction === "yue-to-ja"
+      ? `請將以下「香港廣東話」翻譯成「日文」。語氣要求：${TONE_MAP[tone] || TONE_MAP.polite}。`
+      : direction === "ja-to-yue"
+      ? "請將以下「日文」翻譯成自然地道嘅「香港廣東話口語」，同時提供原日文嘅 hiragana 同 romaji。"
+      : `請自動偵測以下內容係廣東話定日文，並互譯成另一種語言。如譯成日文，語氣要求：${TONE_MAP[tone] || TONE_MAP.polite}。`;
+
+  return callGemini({
+    apiKey,
+    model,
+    systemInstruction: TRANSLATION_SYSTEM_PROMPT,
+    parts: [{ text: `${dirInstruction}\n\n內容：\n${text}` }],
+  });
+}
+
+export async function translateAudio({ apiKey, model, base64Audio, mimeType, direction, tone = "polite" }) {
+  const dirInstruction =
+    direction === "yue-to-ja"
+      ? `呢段錄音係使用者講嘅「香港廣東話」。請準確轉寫原文（用香港廣東話寫出），並即時翻譯成地道日文。語氣要求：${TONE_MAP[tone] || TONE_MAP.polite}。`
+      : `呢段錄音係日本人講嘅「日文」。請準確轉寫日文原文，並翻譯成自然地道嘅「香港廣東話口語」，同時附上原日文嘅 hiragana 同 romaji。`;
+
+  return callGemini({
+    apiKey,
+    model,
+    systemInstruction: TRANSLATION_SYSTEM_PROMPT,
+    parts: [
+      {
+        inline_data: {
+          mime_type: mimeType || "audio/webm",
+          data: base64Audio,
+        },
+      },
+      { text: `${dirInstruction}\n如果錄音聽唔清楚或完全冇人聲，請喺 sourceText 寫「（聽唔清楚，請再講一次）」並於 targetText 留空。` },
+    ],
+  });
+}
+
+const CAMERA_MENU_PROMPT = `你係香港人去日本旅行嘅隨身餐牌及日文圖片解讀專家。
+請分析圖片入面嘅日文內容，並用自然地道嘅香港廣東話解說，只輸出嚴格 JSON：
+{
+  "summary": "用 1-2 句香港廣東話總結張相係咩（例如：呢張係居酒屋串燒餐牌，價錢全部未包稅／呢個係車站轉車指示）",
+  "items": [
+    {
+      "japanese": "圖片中嘅日文原文（菜名或項目）",
+      "hiragana": "日文平假名讀音",
+      "cantonese": "地道香港廣東話譯名",
+      "price": "價錢（如 ¥980；冇寫就留空字串）",
+      "description": "簡短廣東話說明（食材、做法、口味或注意事項）",
+      "warnings": ["如有以下致敏或飲食禁忌才加入，例如：含牛肉、含豬肉、生食、辣、甲殼類、含酒精"],
+      "orderJapanese": "如果想叫呢款菜，點樣用日文同店員講（例如：これを一つお願いします；若是路牌模式可留空）",
+      "orderRomaji": "點餐日文句嘅羅馬音（如無則留空）"
+    }
+  ]
+}
+規則：
+- 餐牌模式最多列出最清晰重要嘅 15 項菜式，翻譯必須貼合香港人習慣（例如：玉子燒、豚骨拉麵、明太子、唐揚炸雞、牛舌、生啤）。
+- 路牌／告示模式請將重要條文、注意事項、價錢、時間逐項整理到 items。`;
+
+export async function translateImage({ apiKey, model, base64Image, mimeType = "image/jpeg", mode = "menu", hint = "" }) {
+  const modePrompt =
+    mode === "menu"
+      ? "目前模式：【日本餐牌解讀】。請幫我翻譯餐牌上嘅菜式、價錢、食材特點、飲食禁忌提示，同埋每樣菜嘅日文點餐句。"
+      : "目前模式：【路牌／告示／商品標籤翻譯】。請用廣東話清楚翻譯圖中所有重要資訊、規則、時間或成分說明。";
+
+  const extra = hint ? `\n使用者特別問題或要求：${hint}` : "";
+
+  return callGemini({
+    apiKey,
+    model,
+    systemInstruction: CAMERA_MENU_PROMPT,
+    parts: [
+      {
+        inline_data: {
+          mime_type: mimeType,
+          data: base64Image,
+        },
+      },
+      { text: `${modePrompt}${extra}` },
+    ],
+    temperature: 0.2,
+  });
+}

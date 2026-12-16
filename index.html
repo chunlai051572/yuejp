@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#D94126" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="粵日通" />
+  <title>粵日通 YueJP — 廣東話 ⇄ 日語 即時旅行翻譯</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar" id="topbar">
+      <div class="brand">
+        <span class="brand-badge" aria-hidden="true">粵⇄日</span>
+        <div class="brand-text">
+          <h1>粵日通</h1>
+          <span class="brand-sub" id="statusBadge">未設定 API Key</span>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" class="icon-btn" id="btnShowGuide" title="讀音標註開關" aria-label="切換假名與羅馬音">
+          <span class="pill-text" id="guideBadgeText">あ/abc</span>
+        </button>
+        <button type="button" class="icon-btn" id="btnOpenSettings" title="設定 Gemini API" aria-label="開啟設定">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- API Key Setup Prompt Banner -->
+    <div class="api-banner hidden" id="apiBanner">
+      <div class="api-banner-text">
+        <strong>先填入 Gemini API Key</strong>
+        <span>即可啟用地道廣東話⇄日文 AI 翻譯、錄音直譯及影相譯餐牌（短句庫離線隨時可用）</span>
+      </div>
+      <button type="button" class="btn btn-primary btn-sm" id="btnBannerSetup">立即設定</button>
+    </div>
+
+    <!-- Main Views Container -->
+    <main class="main-content">
+      <!-- TAB 1: Instant Translate -->
+      <section class="view active" id="view-translate" aria-label="即時翻譯">
+        <!-- Direction & Tone Controls -->
+        <div class="lang-bar card">
+          <button type="button" class="lang-pill active" id="btnDirYueJa" data-dir="yue-to-ja">
+            <span class="lang-flag">🇭🇰</span> 廣東話
+          </button>
+          <button type="button" class="swap-btn" id="btnSwapDir" title="對調語言" aria-label="對調翻譯方向">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 16V4M7 4L3 8M7 4l4 4M17 8v12m0 0l4-4m-4 4l-4-4"/>
+            </svg>
+          </button>
+          <button type="button" class="lang-pill" id="btnDirJaYue" data-dir="ja-to-yue">
+            <span class="lang-flag">🇯🇵</span> 日本語
+          </button>
+        </div>
+
+        <!-- Tone & Voice Mode Strip -->
+        <div class="mini-controls">
+          <div class="segmented" role="group" aria-label="日文語氣">
+            <button type="button" class="seg-btn active" data-tone="polite">禮貌敬語</button>
+            <button type="button" class="seg-btn" data-tone="casual">輕鬆口語</button>
+            <button type="button" class="seg-btn" data-tone="extra-polite">超客氣</button>
+          </div>
+          <button type="button" class="chip-toggle" id="btnVoiceEngine" title="切換語音辨識引擎">
+            <span class="dot"></span>
+            <span id="voiceEngineLabel">Gemini 錄音</span>
+          </button>
+        </div>
+
+        <!-- Input Card -->
+        <div class="card input-card">
+          <div class="card-head">
+            <span class="lang-label" id="sourceLangLabel">廣東話（口語直打或講出嚟）</span>
+            <button type="button" class="text-btn hidden" id="btnClearInput">清除</button>
+          </div>
+          <textarea
+            id="sourceInput"
+            rows="3"
+            placeholder="例如：唔該，我哋兩位，想叫碗唔辣嘅豚骨拉麵走蔥，同埋一杯凍烏龍茶走冰。"
+          ></textarea>
+          <div class="input-footer">
+            <div class="voice-actions">
+              <button type="button" class="mic-btn" id="btnMicMain" aria-label="語音輸入">
+                <svg class="mic-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                  <line x1="12" y1="19" x2="12" y2="23"></line>
+                  <line x1="8" y1="23" x2="16" y2="23"></line>
+                </svg>
+                <span id="micMainText">講廣東話</span>
+              </button>
+              <span class="recording-hint hidden" id="recordingStatus">錄音中… 再撳停止</span>
+            </div>
+            <button type="button" class="btn btn-primary" id="btnTranslate">
+              即時翻譯
+            </button>
+          </div>
+        </div>
+
+        <!-- Translation Result Card -->
+        <div class="card result-card hidden" id="resultCard">
+          <div class="card-head">
+            <span class="lang-label accent" id="targetLangLabel">日本語（禮貌敬語）</span>
+            <div class="result-actions">
+              <button type="button" class="icon-mini" id="btnSpeakSlow" title="慢速朗讀 (0.75x)">🐢</button>
+              <button type="button" class="icon-mini" id="btnSpeakResult" title="朗讀譯文">🔊</button>
+              <button type="button" class="icon-mini" id="btnShowBig" title="放大畀日本人睇">⛶</button>
+              <button type="button" class="icon-mini" id="btnCopyResult" title="複製譯文">📋</button>
+            </div>
+          </div>
+
+          <div class="result-main" id="resultTargetText"></div>
+
+          <div class="pronunciation-box" id="pronunciationBox">
+            <div class="pron-row" id="rowHiragana">
+              <span class="pron-tag">假名</span>
+              <span class="pron-val" id="resultHiragana"></span>
+            </div>
+            <div class="pron-row" id="rowRomaji">
+              <span class="pron-tag">羅馬音</span>
+              <span class="pron-val mono" id="resultRomaji"></span>
+            </div>
+          </div>
+
+          <div class="note-box hidden" id="resultNoteBox">
+            <span class="note-icon">💡</span>
+            <span id="resultNote"></span>
+          </div>
+
+          <div class="alt-box hidden" id="resultAltBox">
+            <div class="alt-title">其他講法：</div>
+            <div class="alt-list" id="resultAltList"></div>
+          </div>
+        </div>
+
+        <!-- Loading Skeleton -->
+        <div class="card loading-card hidden" id="translateLoading">
+          <div class="spinner"></div>
+          <span id="loadingMessage">Gemini 翻譯緊，等一陣…</span>
+        </div>
+
+        <!-- Recent History -->
+        <div class="history-section" id="historySection">
+          <div class="section-header">
+            <h2>最近翻譯記錄</h2>
+            <button type="button" class="text-btn" id="btnClearHistory">清空</button>
+          </div>
+          <div class="history-list" id="historyList">
+            <p class="empty-hint">暫時未有翻譯記錄。你可以試下打句廣東話或者撳咪講嘢！</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: Face-to-Face Split Screen -->
+      <section class="view view-f2f" id="view-f2f" aria-label="面對面雙向對話">
+        <!-- Top Half: Japanese Person (Rotated 180 deg by default) -->
+        <div class="f2f-half f2f-top rotated" id="f2fTop">
+          <div class="f2f-inner">
+            <div class="f2f-bar">
+              <span class="f2f-lang-tag jp">🇯🇵 日本語 (相手)</span>
+              <div class="f2f-bar-actions">
+                <button type="button" class="f2f-small-btn" id="btnSpeakF2FJp" title="再生">🔊 再生</button>
+                <button type="button" class="f2f-small-btn" id="btnToggleRotate" title="切換旋轉">🔄 反轉</button>
+              </div>
+            </div>
+            <div class="f2f-display" id="f2fJpDisplay">
+              <div class="f2f-placeholder">下のボタンを押して、日本語で話してください</div>
+            </div>
+            <div class="f2f-controls">
+              <button type="button" class="f2f-mic-btn jp" id="btnF2FMicJp">
+                <span class="mic-dot"></span>
+                <span id="f2fMicJpText">🎤 日本語で話す</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Center Divider Bar -->
+        <div class="f2f-divider">
+          <button type="button" class="divider-chip" id="btnF2FAutoSpeak" data-on="true">🔊 自動朗讀：開</button>
+          <button type="button" class="divider-chip" id="btnF2FClear">🗑️ 清除對話</button>
+          <button type="button" class="divider-chip" id="btnF2FEngine">🎙️ Gemini 錄音</button>
+        </div>
+
+        <!-- Bottom Half: Cantonese User -->
+        <div class="f2f-half f2f-bottom" id="f2fBottom">
+          <div class="f2f-inner">
+            <div class="f2f-bar">
+              <span class="f2f-lang-tag yue">🇭🇰 廣東話（你）</span>
+              <div class="f2f-bar-actions">
+                <button type="button" class="f2f-small-btn" id="btnSpeakF2FYue" title="朗讀廣東話">🔊 朗讀</button>
+              </div>
+            </div>
+            <div class="f2f-display" id="f2fYueDisplay">
+              <div class="f2f-placeholder">撳下面個掣講廣東話，系統會即時譯成日文並讀畀對方聽</div>
+            </div>
+            <div class="f2f-controls">
+              <button type="button" class="f2f-mic-btn yue" id="btnF2FMicYue">
+                <span class="mic-dot"></span>
+                <span id="f2fMicYueText">🎤 撳掣講廣東話</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: Camera & Menu Translator -->
+      <section class="view" id="view-camera" aria-label="影相餐牌翻譯">
+        <div class="card camera-intro">
+          <div class="camera-mode-row">
+            <div class="segmented" role="group" aria-label="圖片翻譯模式">
+              <button type="button" class="seg-btn active" data-cam-mode="menu">🍜 日本餐牌解讀</button>
+              <button type="button" class="seg-btn" data-cam-mode="sign">🏷️ 路牌／告示／標籤</button>
+            </div>
+          </div>
+
+          <div class="upload-zone" id="uploadZone">
+            <input type="file" id="cameraInput" accept="image/*" capture="environment" class="sr-only" />
+            <input type="file" id="galleryInput" accept="image/*" class="sr-only" />
+
+            <div class="upload-placeholder" id="uploadPlaceholder">
+              <div class="upload-emoji">📸</div>
+              <h3>影低日本餐牌、路牌或商品標籤</h3>
+              <p>自動譯成地道廣東話，標出價錢、成分致敏提示，仲附送日文點餐句！</p>
+            </div>
+
+            <img id="previewImage" class="preview-image hidden" alt="已選圖片預覽" />
+          </div>
+
+          <div class="camera-btn-row">
+            <button type="button" class="btn btn-primary" id="btnTakePhoto">📷 直接影相</button>
+            <button type="button" class="btn btn-secondary" id="btnPickGallery">🖼️ 從相簿揀相</button>
+          </div>
+
+          <div class="camera-extra-prompt">
+            <input type="text" id="cameraHint" placeholder="可選補充：例如「邊樣唔食牛可以揀？」或「唔要生食」" />
+            <button type="button" class="btn btn-accent hidden" id="btnAnalyzePhoto">✨ 重新分析</button>
+          </div>
+        </div>
+
+        <!-- Camera Loading -->
+        <div class="card loading-card hidden" id="cameraLoading">
+          <div class="spinner"></div>
+          <span>Gemini 睇緊張相，幫你逐樣解讀…</span>
+        </div>
+
+        <!-- Camera Results -->
+        <div id="cameraResultArea" class="camera-results hidden">
+          <div class="card summary-card" id="cameraSummaryCard">
+            <div class="card-head">
+              <span class="lang-label accent" id="cameraSummaryTitle">圖片重點摘要</span>
+            </div>
+            <p id="cameraSummaryText"></p>
+          </div>
+          <div id="cameraItemsList" class="menu-items-list"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: Offline Travel Phrasebook -->
+      <section class="view" id="view-phrases" aria-label="離線常用短句">
+        <div class="offline-pill">
+          <span class="offline-dot"></span> 100% 離線可用 — 飛機、地下鐵冇網都照睇照播
+        </div>
+
+        <div class="search-box">
+          <input type="search" id="phraseSearch" placeholder="搜尋廣東話、日文或關鍵字（例如：走冰、免稅、洗手間）" />
+        </div>
+
+        <div class="cat-scroll" id="phraseCategories" role="tablist"></div>
+
+        <div class="phrase-list" id="phraseList"></div>
+      </section>
+    </main>
+
+    <!-- Bottom Navigation -->
+    <nav class="bottom-nav" aria-label="主導覽">
+      <button type="button" class="nav-item active" data-tab="translate">
+        <span class="nav-icon">💬</span>
+        <span class="nav-label">即時翻譯</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="f2f">
+        <span class="nav-icon">🗣️</span>
+        <span class="nav-label">面對面</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="camera">
+        <span class="nav-icon">📷</span>
+        <span class="nav-label">影相餐牌</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="phrases">
+        <span class="nav-icon">📖</span>
+        <span class="nav-label">離線短句</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Full-Screen Big Card Modal (Show Japanese Local) -->
+  <div class="modal-backdrop hidden" id="bigCardModal" role="dialog" aria-modal="true" aria-label="大字展示">
+    <div class="big-card">
+      <button type="button" class="big-close" id="btnCloseBig" aria-label="關閉">✕</button>
+      <div class="big-sub-label" id="bigCardSource"></div>
+      <div class="big-main-text" id="bigCardTarget"></div>
+      <div class="big-hira" id="bigCardHira"></div>
+      <div class="big-romaji" id="bigCardRomaji"></div>
+      <div class="big-actions">
+        <button type="button" class="btn btn-primary" id="btnBigSpeak">🔊 朗讀日文</button>
+        <button type="button" class="btn btn-secondary" id="btnBigSpeakSlow">🐢 慢速朗讀</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div class="modal-backdrop hidden" id="settingsModal" role="dialog" aria-modal="true" aria-label="應用程式設定">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2>設定 Gemini API 與偏好</h2>
+        <button type="button" class="icon-btn" id="btnCloseSettings" aria-label="關閉設定">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="inputApiKey">Gemini API Key</label>
+          <div class="key-input-row">
+            <input type="password" id="inputApiKey" placeholder="AIza..." autocomplete="off" />
+            <button type="button" class="btn btn-secondary btn-sm" id="btnToggleKey">顯示</button>
+          </div>
+          <p class="help-text">
+            Key 只會安全儲存於你呢部機嘅瀏覽器 `localStorage`，直接連去 Google Gemini API，唔會經過任何第三方伺服器。
+            <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">前往 Google AI Studio 免費申請 Key ↗</a>
+          </p>
+        </div>
+
+        <div class="form-group">
+          <div class="label-row">
+            <label for="selectModel">Gemini 模型</label>
+            <button type="button" class="text-btn" id="btnFetchModels">🔄 測試 Key 並載入可用模型</button>
+          </div>
+          <select id="selectModel">
+            <option value="gemini-2.5-flash">gemini-2.5-flash（相容快速）</option>
+            <option value="gemini-3-flash-preview">gemini-3-flash-preview（新一代快速）</option>
+            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite（超快低成本）</option>
+            <option value="gemini-3.8-flash">gemini-3.8-flash（最新多模態）</option>
+            <option value="custom">自訂模型名稱…</option>
+          </select>
+          <input type="text" id="inputCustomModel" class="hidden mt-8" placeholder="輸入完整模型 ID，例如 gemini-2.5-flash" />
+          <div class="test-status hidden" id="modelTestStatus"></div>
+        </div>
+
+        <div class="form-group">
+          <label for="selectSpeechRate">日文朗讀語速</label>
+          <select id="selectSpeechRate">
+            <option value="0.75">0.75x（慢速，方便跟讀）</option>
+            <option value="0.95" selected>0.95x（清晰自然，推薦）</option>
+            <option value="1.1">1.1x（正常偏快）</option>
+          </select>
+        </div>
+
+        <div class="form-group checkbox-group">
+          <label class="switch-row">
+            <input type="checkbox" id="chkShowGuide" checked />
+            <span>顯示日文平假名及羅馬音標註</span>
+          </label>
+          <label class="switch-row">
+            <input type="checkbox" id="chkAutoSpeak" />
+            <span>即時翻譯完成後自動朗讀日文</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="btnCancelSettings">取消</button>
+        <button type="button" class="btn btn-primary" id="btnSaveSettings">儲存設定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
