@@ -1,10 +1,10 @@
 import {
-  PROVIDERS,
-  providerSupportsAudio,
+  DEFAULT_GEMINI_MODEL,
+  PRESET_GEMINI_MODELS,
   translateText,
   translateAudio,
   translateImage,
-  testAndFetchModels,
+  fetchAvailableModels,
 } from "./gemini.js";
 import {
   speakText,
@@ -22,61 +22,41 @@ const STORAGE_KEYS = {
 };
 
 const DEFAULT_SETTINGS = {
-  provider: "openrouter", // "openrouter" | "gemini" | "dashscope"
-  apiKeys: {
-    gemini: "",
-    openrouter: "",
-    dashscope: "",
-  },
-  models: {
-    gemini: PROVIDERS.gemini.defaultModel,
-    openrouter: PROVIDERS.openrouter.defaultModel,
-    dashscope: PROVIDERS.dashscope.defaultModel,
-  },
-  dashscopeRegion: "intl", // "intl" | "cn"
-  dashscopeVisionModel: PROVIDERS.dashscope.defaultVisionModel,
+  apiKey: "",
+  model: DEFAULT_GEMINI_MODEL,
   speechRate: 0.95,
   showGuide: true,
   autoSpeak: false,
-  voiceEngine: "gemini", // "gemini" (native audio, Gemini only) | "live" (Web Speech API)
+  darkMode: window.matchMedia?.("(prefers-color-scheme: dark)")?.matches || false,
+  voiceEngine: "gemini", // "gemini" (native audio) | "live" (Web Speech API)
 };
 
 function loadSettings() {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.SETTINGS);
-    if (!raw) return structuredClone(DEFAULT_SETTINGS);
+    if (!raw) return { ...DEFAULT_SETTINGS };
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return structuredClone(DEFAULT_SETTINGS);
+      return { ...DEFAULT_SETTINGS };
     }
 
-    // Migrate legacy single-provider settings seamlessly
-    const merged = {
-      ...structuredClone(DEFAULT_SETTINGS),
-      ...parsed,
-      apiKeys: {
-        ...DEFAULT_SETTINGS.apiKeys,
-        ...(parsed.apiKeys || {}),
-      },
-      models: {
-        ...DEFAULT_SETTINGS.models,
-        ...(parsed.models || {}),
-      },
+    // Preserve Gemini key seamlessly whether stored in apiKey or multi-provider apiKeys.gemini
+    const apiKey = parsed.apiKey || parsed.apiKeys?.gemini || "";
+    const rawModel = parsed.models?.gemini || parsed.model || DEFAULT_GEMINI_MODEL;
+    const model = rawModel === "gemini-2.5-flash" ? DEFAULT_GEMINI_MODEL : rawModel;
+
+    return {
+      ...DEFAULT_SETTINGS,
+      apiKey,
+      model,
+      speechRate: Number(parsed.speechRate) || DEFAULT_SETTINGS.speechRate,
+      showGuide: parsed.showGuide !== undefined ? Boolean(parsed.showGuide) : true,
+      autoSpeak: Boolean(parsed.autoSpeak),
+      darkMode: parsed.darkMode !== undefined ? Boolean(parsed.darkMode) : DEFAULT_SETTINGS.darkMode,
+      voiceEngine: parsed.voiceEngine === "live" ? "live" : "gemini",
     };
-
-    if (parsed.apiKey && !merged.apiKeys.gemini) {
-      merged.apiKeys.gemini = parsed.apiKey;
-      // Keep user on gemini if they already configured a legacy Gemini key and never picked another provider
-      if (!parsed.provider) merged.provider = "gemini";
-    }
-    if (parsed.model && !parsed.models?.gemini) {
-      merged.models.gemini = parsed.model === "gemini-2.5-flash" ? PROVIDERS.gemini.defaultModel : parsed.model;
-    }
-
-    if (!PROVIDERS[merged.provider]) merged.provider = "openrouter";
-    return merged;
   } catch {
-    return structuredClone(DEFAULT_SETTINGS);
+    return { ...DEFAULT_SETTINGS };
   }
 }
 
@@ -109,34 +89,12 @@ const state = {
   phraseQuery: "",
   activeRecorderTarget: null, // "main" | "f2f-yue" | "f2f-jp" | null
   bigCardPayload: null,
-  // Temporary draft inside settings modal so switching provider doesn't lose unsaved edits
-  modalDraftKeys: {},
-  modalDraftModels: {},
 };
 
 const liveSpeech = new LiveSpeechController();
 const audioRecorder = new AudioRecorderController();
 
 const $ = (id) => document.getElementById(id);
-
-function getActiveProvider() {
-  return state.settings.provider || "openrouter";
-}
-
-function getActiveApiKey(provider = getActiveProvider()) {
-  return (state.settings.apiKeys?.[provider] || "").trim();
-}
-
-function getActiveModel(provider = getActiveProvider()) {
-  return (state.settings.models?.[provider] || PROVIDERS[provider]?.defaultModel || "").trim();
-}
-
-function getEffectiveVoiceEngine() {
-  if (!providerSupportsAudio(getActiveProvider())) {
-    return "live";
-  }
-  return state.settings.voiceEngine === "live" ? "live" : "gemini";
-}
 
 function saveSettings() {
   localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state.settings));
@@ -170,34 +128,39 @@ function escapeHtml(str) {
 /* ===========================
    UI Sync & Navigation
 =========================== */
+function applyTheme() {
+  const isDark = Boolean(state.settings.darkMode);
+  document.documentElement.setAttribute("data-theme", isDark ? "dark" : "light");
+  $("themeIcon").textContent = isDark ? "☀️" : "🌙";
+  $("btnToggleTheme").title = isDark ? "切換淺色模式" : "切換深色模式";
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) metaTheme.setAttribute("content", isDark ? "#141312" : "#D94126");
+}
+
 function syncHeaderAndBanner() {
-  const provider = getActiveProvider();
-  const provMeta = PROVIDERS[provider];
-  const hasKey = Boolean(getActiveApiKey(provider));
-  const model = getActiveModel(provider);
+  applyTheme();
+  const hasKey = Boolean(state.settings.apiKey?.trim());
   const badge = $("statusBadge");
   const banner = $("apiBanner");
 
   if (hasKey) {
-    const shortModel = model.includes("/") ? model.split("/").pop() : model;
-    badge.textContent = `${provMeta.shortName} · ${shortModel}`;
+    badge.textContent = `Gemini · ${state.settings.model}`;
     badge.classList.add("ready");
     banner.classList.add("hidden");
   } else {
-    badge.textContent = `未設 ${provMeta.shortName} Key`;
+    badge.textContent = "未設 API Key · 短句可用";
     badge.classList.remove("ready");
     banner.classList.remove("hidden");
   }
 
   $("btnShowGuide").classList.toggle("active-pill", state.settings.showGuide);
-  $("guideBadgeText").textContent = state.settings.showGuide ? "あ/abc 開" : "あ/abc 關";
+  $("guideBadgeText").textContent = "あ/abc";
 
   syncVoiceEngineLabels();
 }
 
 function syncVoiceEngineLabels() {
-  const effective = getEffectiveVoiceEngine();
-  const isLive = effective === "live";
+  const isLive = state.settings.voiceEngine === "live";
   const label = isLive ? "即時語音" : "Gemini 錄音";
   $("voiceEngineLabel").textContent = label;
   $("btnVoiceEngine").classList.toggle("live", isLive);
@@ -222,7 +185,7 @@ function syncDirectionUI() {
 
   $("sourceLangLabel").textContent = isYueToJa
     ? "廣東話（口語直打或講出嚟）"
-    : "日本語（輸入或語音譯成廣東話）";
+    : "日本語（輸入或錄音譯成廣東話）";
   $("sourceInput").placeholder = isYueToJa
     ? "例如：唔該，我哋兩位，想叫碗唔辣嘅豚骨拉麵走蔥，同埋一杯凍烏龍茶走冰。"
     : "例：すみません、現金のみのお支払いとなります。";
@@ -241,14 +204,11 @@ async function runTextTranslation() {
   }
   if (!ensureApiKey()) return;
 
-  const provider = getActiveProvider();
-  setTranslateLoading(true, `${PROVIDERS[provider].shortName} 翻譯緊，等一陣…`);
+  setTranslateLoading(true, "Gemini 翻譯緊，等一陣…");
   try {
     const result = await translateText({
-      provider,
-      apiKey: getActiveApiKey(provider),
-      model: getActiveModel(provider),
-      dashscopeRegion: state.settings.dashscopeRegion,
+      apiKey: state.settings.apiKey,
+      model: state.settings.model,
       text,
       direction: state.direction,
       tone: state.tone,
@@ -414,23 +374,10 @@ async function toggleVoiceCapture(target) {
 
   if (!ensureApiKey()) return;
 
-  const provider = getActiveProvider();
   const isJa =
     target === "f2f-jp" || (target === "main" && state.direction === "ja-to-yue");
   const direction = isJa ? "ja-to-yue" : "yue-to-ja";
-  const wantLive = getEffectiveVoiceEngine() === "live";
-
-  if (wantLive && !isLiveSpeechSupported()) {
-    showToast(
-      providerSupportsAudio(provider)
-        ? "此瀏覽器唔支援即時語音，已自動改用 Gemini 原生錄音"
-        : "此瀏覽器唔支援網頁即時語音，請改用鍵盤輸入（或轉用 Google Gemini 錄音）",
-      3800
-    );
-    if (!providerSupportsAudio(provider)) return;
-  }
-
-  const useLive = wantLive && isLiveSpeechSupported();
+  const useLive = state.settings.voiceEngine === "live" && isLiveSpeechSupported();
 
   state.activeRecorderTarget = target;
   setRecordingVisual(target, true, useLive);
@@ -474,9 +421,8 @@ async function toggleVoiceCapture(target) {
           setTranslateLoading(true, "Gemini 聽緊錄音並即時翻譯…");
           try {
             const res = await translateAudio({
-              provider,
-              apiKey: getActiveApiKey(provider),
-              model: getActiveModel(provider),
+              apiKey: state.settings.apiKey,
+              model: state.settings.model,
               base64Audio: base64,
               mimeType,
               direction,
@@ -528,14 +474,11 @@ function setRecordingVisual(target, active, isLive) {
    Tab 2: Face-to-Face Split Screen
 =========================== */
 async function runF2FTextTranslation(text, direction) {
-  const provider = getActiveProvider();
   setF2FLoading(direction);
   try {
     const res = await translateText({
-      provider,
-      apiKey: getActiveApiKey(provider),
-      model: getActiveModel(provider),
-      dashscopeRegion: state.settings.dashscopeRegion,
+      apiKey: state.settings.apiKey,
+      model: state.settings.model,
       text,
       direction,
       tone: state.tone,
@@ -547,13 +490,11 @@ async function runF2FTextTranslation(text, direction) {
 }
 
 async function runF2FAudioTranslation({ base64, mimeType, direction }) {
-  const provider = getActiveProvider();
   setF2FLoading(direction);
   try {
     const res = await translateAudio({
-      provider,
-      apiKey: getActiveApiKey(provider),
-      model: getActiveModel(provider),
+      apiKey: state.settings.apiKey,
+      model: state.settings.model,
       base64Audio: base64,
       mimeType,
       direction,
@@ -566,12 +507,11 @@ async function runF2FAudioTranslation({ base64, mimeType, direction }) {
 }
 
 function setF2FLoading(direction) {
-  const name = PROVIDERS[getActiveProvider()].shortName;
   if (direction === "yue-to-ja") {
     $("f2fJpDisplay").innerHTML = `<div class="f2f-placeholder">翻訳しています…</div>`;
-    $("f2fYueDisplay").innerHTML = `<div class="f2f-placeholder">${escapeHtml(name)} 翻譯緊…</div>`;
+    $("f2fYueDisplay").innerHTML = `<div class="f2f-placeholder">Gemini 翻譯緊…</div>`;
   } else {
-    $("f2fYueDisplay").innerHTML = `<div class="f2f-placeholder">${escapeHtml(name)} 翻譯緊對方講嘅日文…</div>`;
+    $("f2fYueDisplay").innerHTML = `<div class="f2f-placeholder">Gemini 翻譯緊對方講嘅日文…</div>`;
     $("f2fJpDisplay").innerHTML = `<div class="f2f-placeholder">翻訳しています…</div>`;
   }
 }
@@ -625,12 +565,29 @@ async function handlePhotoSelected(file) {
     state.currentImage = compressed;
     $("previewImage").src = compressed.dataUrl;
     $("previewImage").classList.remove("hidden");
+    $("btnDeletePhotoCorner").classList.remove("hidden");
     $("uploadPlaceholder").classList.add("hidden");
-    $("btnAnalyzePhoto").classList.remove("hidden");
+    $("cameraActionBar").classList.remove("hidden");
     await analyzeCurrentPhoto();
   } catch (err) {
     showToast(err.message || "圖片處理失敗");
   }
+}
+
+function clearCurrentPhoto() {
+  state.currentImage = null;
+  $("cameraInput").value = "";
+  $("galleryInput").value = "";
+  $("previewImage").src = "";
+  $("previewImage").classList.add("hidden");
+  $("btnDeletePhotoCorner").classList.add("hidden");
+  $("uploadPlaceholder").classList.remove("hidden");
+  $("cameraActionBar").classList.add("hidden");
+  $("cameraLoading").classList.add("hidden");
+  $("cameraResultArea").classList.add("hidden");
+  $("cameraItemsList").innerHTML = "";
+  $("cameraHint").value = "";
+  showToast("已刪除相片及分析結果");
 }
 
 async function analyzeCurrentPhoto() {
@@ -640,24 +597,14 @@ async function analyzeCurrentPhoto() {
   }
   if (!ensureApiKey()) return;
 
-  const provider = getActiveProvider();
-  const visionModel =
-    provider === "dashscope" ? state.settings.dashscopeVisionModel : "";
-
-  $("cameraLoadingMsg").textContent =
-    provider === "dashscope"
-      ? `阿里雲百煉 (${visionModel}) 睇緊張相，幫你逐樣解讀…`
-      : `${PROVIDERS[provider].shortName} 睇緊張相，幫你逐樣解讀…`;
+  $("cameraLoadingMsg").textContent = "Gemini 睇緊張相，幫你逐樣解讀…";
   $("cameraLoading").classList.remove("hidden");
   $("cameraResultArea").classList.add("hidden");
 
   try {
     const res = await translateImage({
-      provider,
-      apiKey: getActiveApiKey(provider),
-      model: getActiveModel(provider),
-      visionModel,
-      dashscopeRegion: state.settings.dashscopeRegion,
+      apiKey: state.settings.apiKey,
+      model: state.settings.model,
       base64Image: state.currentImage.base64,
       mimeType: state.currentImage.mimeType,
       mode: state.camMode,
@@ -788,7 +735,7 @@ function renderPhrases() {
 
   const list = $("phraseList");
   if (!filtered.length) {
-    list.innerHTML = `<p class="empty-hint">搵唔到相關短句，可以試下其他關鍵字，或者去「即時翻譯」問 AI！</p>`;
+    list.innerHTML = `<p class="empty-hint">搵唔到相關短句，可以試下其他關鍵字，或者去「即時翻譯」問 Gemini！</p>`;
     return;
   }
 
@@ -869,17 +816,15 @@ function closeBigCard() {
   $("bigCardModal").classList.add("hidden");
 }
 
-let currentModalProvider = "openrouter";
-
-function populateModelSelect(provider, modelsList, selectedModel) {
+function populateModels(modelsList, selectedModel) {
   const select = $("selectModel");
-  const list = modelsList || PROVIDERS[provider].presetModels;
+  const list = modelsList || PRESET_GEMINI_MODELS;
   select.innerHTML =
     list
       .map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.label || m.id)}</option>`)
       .join("") + `<option value="custom">自訂模型名稱…</option>`;
 
-  const targetModel = selectedModel || PROVIDERS[provider].defaultModel;
+  const targetModel = selectedModel || DEFAULT_GEMINI_MODEL;
   const exists = [...select.options].some((o) => o.value === targetModel);
   if (exists) {
     select.value = targetModel;
@@ -891,50 +836,18 @@ function populateModelSelect(provider, modelsList, selectedModel) {
   }
 }
 
-function renderProviderFieldsInModal(provider) {
-  currentModalProvider = provider;
-  const meta = PROVIDERS[provider];
-
-  $("providerTip").textContent = `💡 ${meta.badgeHint}`;
-  $("labelApiKey").textContent = `${meta.shortName} API Key`;
-  $("inputApiKey").placeholder = meta.keyPlaceholder;
-  $("inputApiKey").value = state.modalDraftKeys[provider] ?? "";
+function openSettingsModal() {
+  $("inputApiKey").value = state.settings.apiKey || "";
   $("inputApiKey").type = "password";
   $("btnToggleKey").textContent = "顯示";
 
-  const helpLink = $("linkKeyHelp");
-  helpLink.href = meta.keyHelpUrl;
-  helpLink.textContent = meta.keyHelpText;
+  populateModels(PRESET_GEMINI_MODELS, state.settings.model);
 
-  const isDashscope = provider === "dashscope";
-  $("dashscopeRegionGroup").classList.toggle("hidden", !isDashscope);
-  $("visionModelGroup").classList.toggle("hidden", !isDashscope);
-  $("labelSelectModel").textContent = isDashscope ? "文字翻譯模型" : `${meta.shortName} 模型`;
-
-  populateModelSelect(provider, meta.presetModels, state.modalDraftModels[provider]);
-  $("modelTestStatus").classList.add("hidden");
-}
-
-function syncModalDraftForCurrentProvider() {
-  state.modalDraftKeys[currentModalProvider] = $("inputApiKey").value.trim();
-  const sel = $("selectModel").value;
-  state.modalDraftModels[currentModalProvider] =
-    sel === "custom" ? $("inputCustomModel").value.trim() : sel;
-}
-
-function openSettingsModal() {
-  state.modalDraftKeys = { ...state.settings.apiKeys };
-  state.modalDraftModels = { ...state.settings.models };
-
-  const provider = getActiveProvider();
-  $("selectProvider").value = provider;
-  $("selectDashscopeRegion").value = state.settings.dashscopeRegion || "intl";
-  $("selectVisionModel").value = state.settings.dashscopeVisionModel || PROVIDERS.dashscope.defaultVisionModel;
   $("selectSpeechRate").value = String(state.settings.speechRate || 0.95);
+  $("chkDarkMode").checked = Boolean(state.settings.darkMode);
   $("chkShowGuide").checked = Boolean(state.settings.showGuide);
   $("chkAutoSpeak").checked = Boolean(state.settings.autoSpeak);
-
-  renderProviderFieldsInModal(provider);
+  $("modelTestStatus").classList.add("hidden");
   $("settingsModal").classList.remove("hidden");
 }
 
@@ -943,21 +856,17 @@ function closeSettingsModal() {
 }
 
 function ensureApiKey() {
-  if (getActiveApiKey()) return true;
-  showToast(`請先填入 ${PROVIDERS[getActiveProvider()].shortName} API Key`);
+  if (state.settings.apiKey?.trim()) return true;
+  showToast("請先填入 Google Gemini API Key");
   openSettingsModal();
   return false;
 }
 
 async function handleFetchModels() {
-  syncModalDraftForCurrentProvider();
-  const provider = $("selectProvider").value;
   const key = $("inputApiKey").value.trim();
-  const region = $("selectDashscopeRegion").value;
   const statusEl = $("modelTestStatus");
-
   if (!key) {
-    statusEl.textContent = `請先貼上 ${PROVIDERS[provider].shortName} API Key`;
+    statusEl.textContent = "請先貼上 Gemini API Key";
     statusEl.className = "test-status err";
     statusEl.classList.remove("hidden");
     return;
@@ -968,17 +877,12 @@ async function handleFetchModels() {
   statusEl.classList.remove("hidden");
 
   try {
-    const { models, note } = await testAndFetchModels({
-      provider,
-      apiKey: key,
-      dashscopeRegion: region,
-    });
-    if (!models.length) throw new Error("未搵到可用模型");
+    const models = await fetchAvailableModels(key);
+    if (!models.length) throw new Error("此 Key 未搵到支援 generateContent 嘅 Gemini 模型");
 
-    populateModelSelect(provider, models, models[0].id);
-    state.modalDraftModels[provider] = models[0].id;
+    populateModels(models, models[0].id);
 
-    statusEl.textContent = `✅ ${note}（已自動揀選 ${models[0].id}）`;
+    statusEl.textContent = `✅ 連線成功！已載入 ${models.length} 個可用模型，已自動揀選 ${models[0].id}`;
     statusEl.className = "test-status ok";
   } catch (err) {
     statusEl.textContent = `❌ ${err.message}`;
@@ -996,6 +900,12 @@ function bindEvents() {
   });
 
   // Topbar & Banner
+  $("btnToggleTheme").addEventListener("click", () => {
+    state.settings.darkMode = !state.settings.darkMode;
+    saveSettings();
+    applyTheme();
+    showToast(state.settings.darkMode ? "已切換深色模式 🌙" : "已切換淺色模式 ☀️");
+  });
   $("btnOpenSettings").addEventListener("click", openSettingsModal);
   $("btnBannerSetup").addEventListener("click", openSettingsModal);
   $("btnShowGuide").addEventListener("click", () => {
@@ -1031,12 +941,6 @@ function bindEvents() {
 
   // Voice Engine Toggle
   const toggleEngine = () => {
-    const provider = getActiveProvider();
-    if (!providerSupportsAudio(provider)) {
-      showToast(`${PROVIDERS[provider].shortName} 使用瀏覽器即時語音辨識；如需原生錄音直譯請切換至 Google Gemini`, 3400);
-      return;
-    }
-
     if (state.settings.voiceEngine === "gemini") {
       if (!isLiveSpeechSupported()) {
         showToast("呢個瀏覽器唔支援即時語音 API，維持使用高精準 Gemini 錄音");
@@ -1144,6 +1048,8 @@ function bindEvents() {
   $("cameraInput").addEventListener("change", (e) => handlePhotoSelected(e.target.files?.[0]));
   $("galleryInput").addEventListener("change", (e) => handlePhotoSelected(e.target.files?.[0]));
   $("btnAnalyzePhoto").addEventListener("click", analyzeCurrentPhoto);
+  $("btnDeletePhoto").addEventListener("click", clearCurrentPhoto);
+  $("btnDeletePhotoCorner").addEventListener("click", clearCurrentPhoto);
 
   // Tab 4: Phrasebook
   $("phraseSearch").addEventListener("input", (e) => {
@@ -1173,20 +1079,6 @@ function bindEvents() {
   $("settingsModal").addEventListener("click", (e) => {
     if (e.target === $("settingsModal")) closeSettingsModal();
   });
-  $("selectProvider").addEventListener("change", () => {
-    syncModalDraftForCurrentProvider();
-    renderProviderFieldsInModal($("selectProvider").value);
-  });
-  $("selectDashscopeRegion").addEventListener("change", () => {
-    const isCn = $("selectDashscopeRegion").value === "cn";
-    const helpLink = $("linkKeyHelp");
-    helpLink.href = isCn
-      ? "https://bailian.console.aliyun.com/"
-      : "https://modelstudio.console.alibabacloud.com/";
-    helpLink.textContent = isCn
-      ? "前往阿里雲百煉（中國大陸版）建立 Key ↗"
-      : "前往阿里雲百煉（國際版）建立 Key ↗";
-  });
   $("btnToggleKey").addEventListener("click", () => {
     const input = $("inputApiKey");
     const isPwd = input.type === "password";
@@ -1198,20 +1090,14 @@ function bindEvents() {
   });
   $("btnFetchModels").addEventListener("click", handleFetchModels);
   $("btnSaveSettings").addEventListener("click", () => {
-    syncModalDraftForCurrentProvider();
-    const provider = $("selectProvider").value;
+    const key = $("inputApiKey").value.trim();
+    const selModel = $("selectModel").value;
+    const model = selModel === "custom" ? $("inputCustomModel").value.trim() || DEFAULT_GEMINI_MODEL : selModel;
 
-    state.settings.provider = provider;
-    state.settings.apiKeys = { ...state.modalDraftKeys };
-    state.settings.models = {
-      gemini: state.modalDraftModels.gemini || PROVIDERS.gemini.defaultModel,
-      openrouter: state.modalDraftModels.openrouter || PROVIDERS.openrouter.defaultModel,
-      dashscope: state.modalDraftModels.dashscope || PROVIDERS.dashscope.defaultModel,
-    };
-    state.settings.dashscopeRegion = $("selectDashscopeRegion").value || "intl";
-    state.settings.dashscopeVisionModel =
-      $("selectVisionModel").value || PROVIDERS.dashscope.defaultVisionModel;
+    state.settings.apiKey = key;
+    state.settings.model = model;
     state.settings.speechRate = Number($("selectSpeechRate").value) || 0.95;
+    state.settings.darkMode = $("chkDarkMode").checked;
     state.settings.showGuide = $("chkShowGuide").checked;
     state.settings.autoSpeak = $("chkAutoSpeak").checked;
     saveSettings();
@@ -1220,7 +1106,7 @@ function bindEvents() {
     if (state.lastResult) renderMainResult(state.lastResult);
     renderPhrases();
     closeSettingsModal();
-    showToast(`已切換至 ${PROVIDERS[provider].shortName} 並儲存設定！`);
+    showToast("Gemini 設定已儲存！");
   });
 }
 
