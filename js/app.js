@@ -85,10 +85,8 @@ const state = {
   f2fConfirmBeforeSend: true,
   f2fLastJp: "",
   f2fLastYue: "",
-  camMode: "menu",
   currentImage: null, // { base64, dataUrl, mimeType }
   activePhraseCat: "all",
-  phraseQuery: "",
   activeRecorderTarget: null, // "main" | "f2f-yue" | "f2f-jp" | null
   bigCardPayload: null,
 };
@@ -157,16 +155,6 @@ function syncHeaderAndBanner() {
 
   $("btnShowGuide").classList.toggle("active-pill", state.settings.showGuide);
   $("guideBadgeText").textContent = "あ/abc";
-
-  syncVoiceEngineLabels();
-}
-
-function syncVoiceEngineLabels() {
-  const isLive = state.settings.voiceEngine === "live";
-  const label = isLive ? "即時語音" : "Gemini 錄音";
-  $("voiceEngineLabel").textContent = label;
-  $("btnVoiceEngine").classList.toggle("live", isLive);
-  $("btnF2FEngine").textContent = isLive ? "⚡ 即時語音" : "🎙️ Gemini 錄音";
 }
 
 function switchTab(tab) {
@@ -392,8 +380,7 @@ async function toggleVoiceCapture(target) {
           $("sourceInput").value = text;
           $("btnClearInput").classList.toggle("hidden", !text);
         } else if (target === "f2f-yue") {
-          $("f2fYueInput").value = text;
-          $("btnF2FDraftClear").classList.toggle("hidden", !text);
+          setF2FYueBox({ text, tag: "🇭🇰 廣東話（你・聆聽中）", sub: "" });
         } else {
           $("f2fJpDisplay").innerHTML = `<div class="f2f-text-sub">聞き取り中：${escapeHtml(text)}</div>`;
         }
@@ -405,10 +392,12 @@ async function toggleVoiceCapture(target) {
           $("sourceInput").value = finalText;
           await runTextTranslation();
         } else if (target === "f2f-yue" && state.f2fConfirmBeforeSend) {
-          $("f2fYueInput").value = finalText;
-          $("btnF2FDraftClear").classList.remove("hidden");
+          setF2FYueBox({
+            text: finalText,
+            tag: "🇭🇰 廣東話（你・可直接修改）",
+            sub: "✏️ 檢查冇錯後撳右下角「📤 翻譯發送」",
+          });
           $("f2fYueInput").focus();
-          showToast("已辨識到草稿框，檢查／修改後撳「翻譯發送」");
         } else {
           await runF2FTextTranslation(finalText, direction);
         }
@@ -483,9 +472,25 @@ function setRecordingVisual(target, active, isLive) {
 /* ===========================
    Tab 2: Face-to-Face Split Screen
 =========================== */
+function setF2FYueBox({ text, tag = "🇭🇰 廣東話（你）", sub = "", monoSub = false }) {
+  $("f2fYueTag").textContent = tag;
+  if (text !== undefined) {
+    $("f2fYueInput").value = text;
+  }
+  const subEl = $("f2fYueSub");
+  if (sub) {
+    subEl.textContent = sub;
+    subEl.classList.toggle("mono", monoSub);
+    subEl.classList.remove("hidden");
+  } else {
+    subEl.textContent = "";
+    subEl.classList.add("hidden");
+  }
+}
+
 async function runF2FTranscribeToDraft({ base64, mimeType }) {
   $("btnF2FSendYue").disabled = true;
-  $("f2fYueInput").placeholder = "Gemini 轉寫錄音中，等一陣…";
+  setF2FYueBox({ tag: "🇭🇰 廣東話（轉寫緊錄音…）", sub: "⏳ Gemini 辨識緊你講嘅廣東話…" });
   try {
     const res = await transcribeAudio({
       apiKey: state.settings.apiKey,
@@ -496,25 +501,28 @@ async function runF2FTranscribeToDraft({ base64, mimeType }) {
     });
     const text = (res?.text || "").trim();
     if (!text) {
+      setF2FYueBox({ tag: "🇭🇰 廣東話（你）", sub: "" });
       showToast("聽唔清楚，請靠近啲再講一次");
       return;
     }
-    $("f2fYueInput").value = text;
-    $("btnF2FDraftClear").classList.remove("hidden");
+    setF2FYueBox({
+      text,
+      tag: "🇭🇰 廣東話（你・可直接修改）",
+      sub: "✏️ 檢查冇錯後撳右下角「📤 翻譯發送」",
+    });
     $("f2fYueInput").focus();
-    showToast("已轉寫到草稿框，確認冇錯再撳「翻譯發送」");
   } catch (err) {
+    setF2FYueBox({ tag: "🇭🇰 廣東話（你）", sub: "" });
     showToast(err.message || "語音轉寫失敗", 4200);
   } finally {
     $("btnF2FSendYue").disabled = false;
-    $("f2fYueInput").placeholder = "講完會落入呢度方便修改錯字，或者直接打廣東話…";
   }
 }
 
 async function sendF2FDraft() {
   const text = $("f2fYueInput").value.trim();
   if (!text) {
-    showToast("請先撳「講廣東話」或者輸入想講嘅內容");
+    showToast("請先撳「講廣東話」或者直接喺對話框輸入內容");
     return;
   }
   if (!ensureApiKey()) return;
@@ -522,8 +530,6 @@ async function sendF2FDraft() {
   $("btnF2FSendYue").disabled = true;
   try {
     await runF2FTextTranslation(text, "yue-to-ja");
-    $("f2fYueInput").value = "";
-    $("btnF2FDraftClear").classList.add("hidden");
   } finally {
     $("btnF2FSendYue").disabled = false;
   }
@@ -565,15 +571,16 @@ async function runF2FAudioTranslation({ base64, mimeType, direction }) {
 function setF2FLoading(direction) {
   if (direction === "yue-to-ja") {
     $("f2fJpDisplay").innerHTML = `<div class="f2f-placeholder">翻訳しています…</div>`;
-    $("f2fYueDisplay").innerHTML = `<div class="f2f-placeholder">Gemini 翻譯緊…</div>`;
+    setF2FYueBox({ tag: "🇭🇰 廣東話（翻譯緊…）", sub: "⏳ Gemini 翻譯緊成日文…" });
   } else {
-    $("f2fYueDisplay").innerHTML = `<div class="f2f-placeholder">Gemini 翻譯緊對方講嘅日文…</div>`;
+    setF2FYueBox({ text: "", tag: "🇯🇵 對方回覆（翻譯緊…）", sub: "⏳ Gemini 翻譯緊對方講嘅日文…" });
     $("f2fJpDisplay").innerHTML = `<div class="f2f-placeholder">翻訳しています…</div>`;
   }
 }
 
 function renderF2FResult(res, direction) {
   if (!res?.targetText) {
+    setF2FYueBox({ tag: "🇭🇰 廣東話（你）", sub: "" });
     showToast(res?.sourceText || "聽唔清楚，請再講一次");
     return;
   }
@@ -582,10 +589,12 @@ function renderF2FResult(res, direction) {
     state.f2fLastYue = res.sourceText;
     state.f2fLastJp = res.targetText;
 
-    $("f2fYueDisplay").innerHTML = `
-      <div class="f2f-text-main">${escapeHtml(res.sourceText)}</div>
-      ${state.settings.showGuide && res.romaji ? `<div class="f2f-text-romaji">日文讀音：${escapeHtml(res.romaji)}</div>` : ""}
-    `;
+    setF2FYueBox({
+      text: res.sourceText,
+      tag: "🇭🇰 廣東話（已發送・可再改重發）",
+      sub: state.settings.showGuide && res.romaji ? `日文讀音：${res.romaji}` : "",
+      monoSub: true,
+    });
     $("f2fJpDisplay").innerHTML = `
       <div class="f2f-text-main">${escapeHtml(res.targetText)}</div>
       ${state.settings.showGuide && res.hiragana ? `<div class="f2f-text-sub">${escapeHtml(res.hiragana)}</div>` : ""}
@@ -601,10 +610,11 @@ function renderF2FResult(res, direction) {
       <div class="f2f-text-main">${escapeHtml(res.sourceText)}</div>
       ${state.settings.showGuide && res.hiragana ? `<div class="f2f-text-sub">${escapeHtml(res.hiragana)}</div>` : ""}
     `;
-    $("f2fYueDisplay").innerHTML = `
-      <div class="f2f-text-main">${escapeHtml(res.targetText)}</div>
-      ${res.cantoneseNote ? `<div class="f2f-text-sub">💡 ${escapeHtml(res.cantoneseNote)}</div>` : ""}
-    `;
+    setF2FYueBox({
+      text: res.targetText,
+      tag: "🇯🇵 對方剛才講（譯成廣東話）",
+      sub: res.cantoneseNote ? `💡 ${res.cantoneseNote}` : "",
+    });
     if (state.f2fAutoSpeak) {
       speakText(res.targetText, "yue", 1.0);
     }
@@ -663,7 +673,6 @@ async function analyzeCurrentPhoto() {
       model: state.settings.model,
       base64Image: state.currentImage.base64,
       mimeType: state.currentImage.mimeType,
-      mode: state.camMode,
       hint: $("cameraHint").value.trim(),
     });
     renderCameraResult(res);
@@ -676,7 +685,7 @@ async function analyzeCurrentPhoto() {
 
 function renderCameraResult(res) {
   $("cameraSummaryTitle").textContent =
-    state.camMode === "menu" ? "🍜 餐牌重點解讀" : "🏷️ 圖片翻譯摘要";
+    res.detectedType === "menu" ? "🍜 餐牌重點解讀" : "📸 圖片翻譯摘要";
   $("cameraSummaryText").textContent = res.summary || "已完成解讀：";
 
   const items = Array.isArray(res.items) ? res.items : [];
@@ -774,24 +783,17 @@ function renderPhraseCategories() {
 }
 
 function renderPhrases() {
-  const q = state.phraseQuery.trim().toLowerCase();
   const filtered = TRAVEL_PHRASES.filter((p) => {
     if (state.activePhraseCat === "fav" && !state.favorites.has(p.id)) return false;
     if (state.activePhraseCat !== "all" && state.activePhraseCat !== "fav" && p.cat !== state.activePhraseCat) {
       return false;
     }
-    if (!q) return true;
-    return (
-      p.yue.toLowerCase().includes(q) ||
-      p.ja.toLowerCase().includes(q) ||
-      p.hira.toLowerCase().includes(q) ||
-      p.romaji.toLowerCase().includes(q)
-    );
+    return true;
   });
 
   const list = $("phraseList");
   if (!filtered.length) {
-    list.innerHTML = `<p class="empty-hint">搵唔到相關短句，可以試下其他關鍵字，或者去「即時翻譯」問 Gemini！</p>`;
+    list.innerHTML = `<p class="empty-hint">暫時未有收藏短句，撳短句右上角 ☆ 就可以加入收藏！</p>`;
     return;
   }
 
@@ -899,6 +901,7 @@ function openSettingsModal() {
 
   populateModels(PRESET_GEMINI_MODELS, state.settings.model);
 
+  $("selectVoiceEngine").value = state.settings.voiceEngine || "gemini";
   $("selectSpeechRate").value = String(state.settings.speechRate || 0.95);
   $("chkDarkMode").checked = Boolean(state.settings.darkMode);
   $("chkShowGuide").checked = Boolean(state.settings.showGuide);
@@ -995,25 +998,6 @@ function bindEvents() {
     });
   });
 
-  // Voice Engine Toggle
-  const toggleEngine = () => {
-    if (state.settings.voiceEngine === "gemini") {
-      if (!isLiveSpeechSupported()) {
-        showToast("呢個瀏覽器唔支援即時語音 API，維持使用高精準 Gemini 錄音");
-        return;
-      }
-      state.settings.voiceEngine = "live";
-      showToast("已切換：瀏覽器即時語音辨識（講完即譯）");
-    } else {
-      state.settings.voiceEngine = "gemini";
-      showToast("已切換：Gemini 原生錄音直譯（廣東話口語最準）");
-    }
-    saveSettings();
-    syncVoiceEngineLabels();
-  };
-  $("btnVoiceEngine").addEventListener("click", toggleEngine);
-  $("btnF2FEngine").addEventListener("click", toggleEngine);
-
   // Input & Translate
   $("sourceInput").addEventListener("input", () => {
     $("btnClearInput").classList.toggle("hidden", !$("sourceInput").value.trim());
@@ -1072,7 +1056,8 @@ function bindEvents() {
   $("btnF2FMicYue").addEventListener("click", () => toggleVoiceCapture("f2f-yue"));
   $("btnF2FSendYue").addEventListener("click", sendF2FDraft);
   $("f2fYueInput").addEventListener("input", () => {
-    $("btnF2FDraftClear").classList.toggle("hidden", !$("f2fYueInput").value.trim());
+    const hasVal = Boolean($("f2fYueInput").value.trim());
+    $("f2fYueTag").textContent = hasVal ? "🇭🇰 廣東話（你・可修改）" : "🇭🇰 廣東話（你）";
   });
   $("f2fYueInput").addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
@@ -1080,52 +1065,27 @@ function bindEvents() {
       sendF2FDraft();
     }
   });
-  $("btnF2FDraftClear").addEventListener("click", () => {
-    $("f2fYueInput").value = "";
-    $("btnF2FDraftClear").classList.add("hidden");
-    $("f2fYueInput").focus();
-  });
-  $("btnF2FConfirm").addEventListener("click", () => {
-    state.f2fConfirmBeforeSend = !state.f2fConfirmBeforeSend;
-    $("btnF2FConfirm").classList.toggle("active", state.f2fConfirmBeforeSend);
-    $("btnF2FConfirm").textContent = state.f2fConfirmBeforeSend ? "✋ 確認再發：開" : "⚡ 講完即譯";
-    showToast(
-      state.f2fConfirmBeforeSend
-        ? "講完會先放落草稿框畀你修改，再撳「翻譯發送」"
-        : "已切換為講完即時翻譯發送"
-    );
-  });
   $("btnF2FMicJp").addEventListener("click", () => toggleVoiceCapture("f2f-jp"));
   $("btnToggleRotate").addEventListener("click", () => {
     state.f2fRotated = !state.f2fRotated;
     $("f2fTop").classList.toggle("rotated", state.f2fRotated);
   });
-  $("btnF2FAutoSpeak").addEventListener("click", () => {
-    state.f2fAutoSpeak = !state.f2fAutoSpeak;
-    $("btnF2FAutoSpeak").textContent = state.f2fAutoSpeak ? "🔊 自動朗讀：開" : "🔇 自動朗讀：關";
-  });
   $("btnF2FClear").addEventListener("click", () => {
     state.f2fLastJp = "";
     state.f2fLastYue = "";
-    $("f2fYueInput").value = "";
-    $("btnF2FDraftClear").classList.add("hidden");
+    setF2FYueBox({ text: "", tag: "🇭🇰 廣東話（你）", sub: "" });
     $("f2fJpDisplay").innerHTML = `<div class="f2f-placeholder">下のボタンを押して、日本語で話してください</div>`;
-    $("f2fYueDisplay").innerHTML = `<div class="f2f-placeholder">講完廣東話會先顯示喺下面草稿框畀你檢查修改，再撳「翻譯發送」</div>`;
+    showToast("已清除雙方對話");
   });
   $("btnSpeakF2FJp").addEventListener("click", () => {
     if (state.f2fLastJp) speakText(state.f2fLastJp, "ja", state.settings.speechRate);
   });
   $("btnSpeakF2FYue").addEventListener("click", () => {
-    if (state.f2fLastYue) speakText(state.f2fLastYue, "yue", 1.0);
+    const txt = $("f2fYueInput").value.trim() || state.f2fLastYue;
+    if (txt) speakText(txt, "yue", 1.0);
   });
 
   // Tab 3: Camera / Menu
-  document.querySelectorAll("[data-cam-mode]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.camMode = btn.dataset.camMode;
-      document.querySelectorAll("[data-cam-mode]").forEach((b) => b.classList.toggle("active", b === btn));
-    });
-  });
   $("btnTakePhoto").addEventListener("click", () => $("cameraInput").click());
   $("btnPickGallery").addEventListener("click", () => $("galleryInput").click());
   $("cameraInput").addEventListener("change", (e) => handlePhotoSelected(e.target.files?.[0]));
@@ -1133,12 +1093,6 @@ function bindEvents() {
   $("btnAnalyzePhoto").addEventListener("click", analyzeCurrentPhoto);
   $("btnDeletePhoto").addEventListener("click", clearCurrentPhoto);
   $("btnDeletePhotoCorner").addEventListener("click", clearCurrentPhoto);
-
-  // Tab 4: Phrasebook
-  $("phraseSearch").addEventListener("input", (e) => {
-    state.phraseQuery = e.target.value;
-    renderPhrases();
-  });
 
   // Big Card Modal
   $("btnCloseBig").addEventListener("click", closeBigCard);
@@ -1179,6 +1133,7 @@ function bindEvents() {
 
     state.settings.apiKey = key;
     state.settings.model = model;
+    state.settings.voiceEngine = $("selectVoiceEngine").value || "gemini";
     state.settings.speechRate = Number($("selectSpeechRate").value) || 0.95;
     state.settings.darkMode = $("chkDarkMode").checked;
     state.settings.showGuide = $("chkShowGuide").checked;

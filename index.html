@@ -68,17 +68,13 @@
           </button>
         </div>
 
-        <!-- Tone & Voice Mode Strip -->
+        <!-- Tone Strip -->
         <div class="mini-controls">
           <div class="segmented" role="group" aria-label="日文語氣">
             <button type="button" class="seg-btn active" data-tone="polite">禮貌敬語</button>
             <button type="button" class="seg-btn" data-tone="casual">輕鬆口語</button>
             <button type="button" class="seg-btn" data-tone="extra-polite">超客氣</button>
           </div>
-          <button type="button" class="chip-toggle" id="btnVoiceEngine" title="切換語音辨識引擎">
-            <span class="dot"></span>
-            <span id="voiceEngineLabel">Gemini 錄音</span>
-          </button>
         </div>
 
         <!-- Input Card -->
@@ -189,34 +185,23 @@
           </div>
         </div>
 
-        <!-- Center Divider Bar -->
-        <div class="f2f-divider">
-          <button type="button" class="divider-chip active" id="btnF2FConfirm" data-on="true" title="講完先入草稿框比你檢查修改，再撳發送">✋ 確認再發：開</button>
-          <button type="button" class="divider-chip" id="btnF2FAutoSpeak" data-on="true">🔊 自動朗讀：開</button>
-          <button type="button" class="divider-chip" id="btnF2FEngine">🎙️ Gemini 錄音</button>
-          <button type="button" class="divider-chip" id="btnF2FClear">🗑️ 清除</button>
-        </div>
-
         <!-- Bottom Half: Cantonese User -->
         <div class="f2f-half f2f-bottom" id="f2fBottom">
           <div class="f2f-inner">
             <div class="f2f-bar">
-              <span class="f2f-lang-tag yue">🇭🇰 廣東話（你）</span>
+              <span class="f2f-lang-tag yue" id="f2fYueTag">🇭🇰 廣東話（你）</span>
               <div class="f2f-bar-actions">
+                <button type="button" class="f2f-small-btn" id="btnF2FClear" title="清除雙方對話">🗑️ 清除</button>
                 <button type="button" class="f2f-small-btn" id="btnSpeakF2FYue" title="朗讀廣東話">🔊 朗讀</button>
               </div>
             </div>
-            <div class="f2f-display" id="f2fYueDisplay">
-              <div class="f2f-placeholder">講完廣東話會先顯示喺下面草稿框畀你檢查修改，再撳「翻譯發送」</div>
-            </div>
-            <div class="f2f-draft-wrap" id="f2fDraftWrap">
+            <div class="f2f-editor-wrap">
               <textarea
                 id="f2fYueInput"
-                class="f2f-draft-input"
-                rows="2"
-                placeholder="講完會落入呢度方便修改錯字，或者直接打廣東話…"
+                class="f2f-editor"
+                placeholder="撳「講廣東話」或直接打字，講完可直接喺度修改錯字，再撳「翻譯發送」"
               ></textarea>
-              <button type="button" class="f2f-draft-clear hidden" id="btnF2FDraftClear" title="清空草稿" aria-label="清空草稿">✕</button>
+              <div class="f2f-editor-sub hidden" id="f2fYueSub"></div>
             </div>
             <div class="f2f-controls f2f-controls-dual">
               <button type="button" class="f2f-mic-btn yue" id="btnF2FMicYue">
@@ -231,23 +216,16 @@
       </section>
 
       <!-- TAB 3: Camera & Menu Translator -->
-      <section class="view" id="view-camera" aria-label="影相餐牌翻譯">
+      <section class="view" id="view-camera" aria-label="影相翻譯">
         <div class="card camera-intro">
-          <div class="camera-mode-row">
-            <div class="segmented" role="group" aria-label="圖片翻譯模式">
-              <button type="button" class="seg-btn active" data-cam-mode="menu">🍜 日本餐牌解讀</button>
-              <button type="button" class="seg-btn" data-cam-mode="sign">🏷️ 路牌／告示／標籤</button>
-            </div>
-          </div>
-
           <div class="upload-zone" id="uploadZone">
             <input type="file" id="cameraInput" accept="image/*" capture="environment" class="sr-only" />
             <input type="file" id="galleryInput" accept="image/*" class="sr-only" />
 
             <div class="upload-placeholder" id="uploadPlaceholder">
               <div class="upload-emoji">📸</div>
-              <h3>影低日本餐牌、路牌或商品標籤</h3>
-              <p>自動譯成地道廣東話，標出價錢、成分致敏提示，仲附送日文點餐句！</p>
+              <h3>影低日本餐牌、路牌、告示或商品標籤</h3>
+              <p>AI 自動識別類型並譯成地道廣東話：餐牌會標出價錢、致敏提示同日文點餐句；路牌告示會整理重點說明！</p>
             </div>
 
             <img id="previewImage" class="preview-image hidden" alt="已選圖片預覽" />
@@ -292,10 +270,6 @@
           <span class="offline-dot"></span> 100% 離線可用 — 飛機、地下鐵冇網都照睇照播
         </div>
 
-        <div class="search-box">
-          <input type="search" id="phraseSearch" placeholder="搜尋廣東話、日文或關鍵字（例如：走冰、免稅、洗手間）" />
-        </div>
-
         <div class="cat-scroll" id="phraseCategories" role="tablist"></div>
 
         <div class="phrase-list" id="phraseList"></div>
@@ -314,7 +288,7 @@
       </button>
       <button type="button" class="nav-item" data-tab="camera">
         <span class="nav-icon">📷</span>
-        <span class="nav-label">影相餐牌</span>
+        <span class="nav-label">影相翻譯</span>
       </button>
       <button type="button" class="nav-item" data-tab="phrases">
         <span class="nav-icon">📖</span>
@@ -373,6 +347,14 @@
           </select>
           <input type="text" id="inputCustomModel" class="hidden mt-8" placeholder="輸入完整模型 ID，例如 gemini-3.5-flash-lite" />
           <div class="test-status hidden" id="modelTestStatus"></div>
+        </div>
+
+        <div class="form-group">
+          <label for="selectVoiceEngine">語音輸入方式</label>
+          <select id="selectVoiceEngine">
+            <option value="gemini">Gemini 原生錄音直譯（推薦・廣東話口語最準）</option>
+            <option value="live">瀏覽器即時語音辨識（邊講邊出字）</option>
+          </select>
         </div>
 
         <div class="form-group">

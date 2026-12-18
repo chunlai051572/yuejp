@@ -1,4 +1,4 @@
-const CACHE_NAME = "yuejp-pwa-v11";
+const CACHE_NAME = "yuejp-pwa-v14";
 const STATIC_ASSETS = [
   "./",
   "./index.html",

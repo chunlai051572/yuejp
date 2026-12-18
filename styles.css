@@ -801,13 +801,13 @@ html, body {
 }
 
 .f2f-top {
-  flex: 0.9;
+  flex: 1;
   border-color: var(--f2f-top-border);
   background: var(--f2f-top-bg);
 }
 
 .f2f-bottom {
-  flex: 1.15;
+  flex: 1;
   border-color: var(--f2f-bottom-border);
   background: var(--f2f-bottom-bg);
 }
@@ -912,51 +912,53 @@ html, body {
   gap: 8px;
 }
 
-.f2f-draft-wrap {
-  position: relative;
+.f2f-editor-wrap {
+  flex: 1;
+  min-height: 0;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  gap: 6px;
 }
 
-.f2f-draft-input {
+.f2f-editor {
+  flex: 1;
   width: 100%;
-  border: 1.5px solid var(--border);
+  min-height: 70px;
+  border: 1.5px solid transparent;
   border-radius: 12px;
-  padding: 8px 32px 8px 11px;
+  padding: 6px 8px;
   font-family: inherit;
-  font-size: 14.5px;
+  font-size: 20px;
+  font-weight: 700;
   line-height: 1.4;
-  background: var(--surface);
+  background: transparent;
   color: var(--text);
   resize: none;
   outline: none;
+  transition: border-color 0.15s, background 0.15s;
 }
 
-.f2f-draft-input:focus {
+.f2f-editor:focus {
   border-color: var(--indigo);
+  background: var(--surface);
 }
 
-.f2f-draft-input::placeholder {
+.f2f-editor::placeholder {
   color: var(--placeholder);
-  font-size: 13px;
+  font-size: 14.5px;
+  font-weight: 500;
 }
 
-.f2f-draft-clear {
-  position: absolute;
-  right: 7px;
-  top: 7px;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  border: none;
-  background: var(--surface-soft);
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.f2f-editor-sub {
+  font-size: 12.5px;
+  color: var(--indigo-dark);
+  padding: 0 8px;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.f2f-editor-sub.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 .f2f-mic-btn {

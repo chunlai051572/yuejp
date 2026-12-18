@@ -160,26 +160,27 @@ const TRANSLATION_SYSTEM_PROMPT = `你係一位精通「香港地道廣東話口
   ]
 }`;
 
-const CAMERA_MENU_PROMPT = `你係香港人去日本旅行嘅隨身餐牌及日文圖片解讀專家。
-請分析圖片入面嘅日文內容，並用自然地道嘅香港廣東話解說，只輸出嚴格 JSON：
+const CAMERA_AUTO_PROMPT = `你係香港人去日本旅行嘅隨身日文圖片解讀專家（同時精通日本餐牌、路牌、車站告示、店舖規則及藥妝商品標籤）。
+請先自動判斷圖片屬於「餐牌／飲食」定「路牌／告示／商品標籤」，再用自然地道嘅香港廣東話解說，只輸出嚴格 JSON：
 {
-  "summary": "用 1-2 句香港廣東話總結張相係咩（例如：呢張係居酒屋串燒餐牌，價錢全部未包稅／呢個係車站轉車指示）",
+  "detectedType": "menu 或 sign",
+  "summary": "用 1-2 句香港廣東話總結張相係咩（例如：呢張係居酒屋串燒餐牌，價錢全部未包稅／呢個係車站轉車指示／呢盒係感冒藥成分說明）",
   "items": [
     {
-      "japanese": "圖片中嘅日文原文（菜名或項目）",
+      "japanese": "圖片中嘅日文原文（菜名、條文或重點項目）",
       "hiragana": "日文平假名讀音",
-      "cantonese": "地道香港廣東話譯名",
+      "cantonese": "地道香港廣東話譯名或重點翻譯",
       "price": "價錢（如 ¥980；冇寫就留空字串）",
-      "description": "簡短廣東話說明（食材、做法、口味或注意事項）",
-      "warnings": ["如有以下致敏或飲食禁忌才加入，例如：含牛肉、含豬肉、生食、辣、甲殼類、含酒精"],
-      "orderJapanese": "如果想叫呢款菜，點樣用日文同店員講（例如：これを一つお願いします；若是路牌模式可留空）",
-      "orderRomaji": "點餐日文句嘅羅馬音（如無則留空）"
+      "description": "簡短廣東話說明（如係餐牌寫食材口味；如係告示或商品寫用法、時間、規則或注意事項）",
+      "warnings": ["如有飲食禁忌、致敏物或重要警示才加入，例如：含牛肉、含豬肉、生食、辣、甲殼類、含酒精、禁止攝影、只收現金"],
+      "orderJapanese": "只有當圖片係餐牌／食物時才填寫點餐日文句（例如：これを一つお願いします）；路牌、告示或商品標籤請留空字串",
+      "orderRomaji": "點餐日文句嘅羅馬音（如無則留空字串）"
     }
   ]
 }
 規則：
-- 餐牌模式最多列出最清晰重要嘅 15 項菜式，翻譯必須貼合香港人習慣（例如：玉子燒、豚骨拉麵、明太子、唐揚炸雞、牛舌、生啤）。
-- 路牌／告示模式請將重要條文、注意事項、價錢、時間逐項整理到 items。`;
+- 如係餐牌：最多列出最清晰重要嘅 15 項菜式，翻譯必須貼合香港人習慣（例如：玉子燒、豚骨拉麵、明太子、唐揚炸雞、牛舌、生啤），並附點餐日文句。
+- 如係路牌／告示／商品標籤：請將最重要嘅指示、規則、營業時間、價錢或成分用法逐項整理到 items。`;
 
 export async function translateText({ apiKey, model, text, direction, tone = "polite" }) {
   const dirInstruction =
@@ -244,18 +245,13 @@ export async function translateAudio({ apiKey, model, base64Audio, mimeType, dir
   });
 }
 
-export async function translateImage({ apiKey, model, base64Image, mimeType = "image/jpeg", mode = "menu", hint = "" }) {
-  const modePrompt =
-    mode === "menu"
-      ? "目前模式：【日本餐牌解讀】。請幫我翻譯餐牌上嘅菜式、價錢、食材特點、飲食禁忌提示，同埋每樣菜嘅日文點餐句。"
-      : "目前模式：【路牌／告示／商品標籤翻譯】。請用廣東話清楚翻譯圖中所有重要資訊、規則、時間或成分說明。";
-
+export async function translateImage({ apiKey, model, base64Image, mimeType = "image/jpeg", hint = "" }) {
   const extra = hint ? `\n使用者特別問題或要求：${hint}` : "";
 
   return callGemini({
     apiKey,
     model,
-    systemInstruction: CAMERA_MENU_PROMPT,
+    systemInstruction: CAMERA_AUTO_PROMPT,
     parts: [
       {
         inline_data: {
@@ -263,7 +259,7 @@ export async function translateImage({ apiKey, model, base64Image, mimeType = "i
           data: base64Image,
         },
       },
-      { text: `${modePrompt}${extra}` },
+      { text: `請自動識別呢張相係日本餐牌、路牌、告示定商品標籤，並用香港廣東話詳細解讀。${extra}` },
     ],
     temperature: 0.2,
   });
