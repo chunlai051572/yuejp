@@ -131,8 +131,6 @@ function escapeHtml(str) {
 function applyTheme() {
   const isDark = Boolean(state.settings.darkMode);
   document.documentElement.setAttribute("data-theme", isDark ? "dark" : "light");
-  $("themeIcon").textContent = isDark ? "☀️" : "🌙";
-  $("btnToggleTheme").title = isDark ? "切換淺色模式" : "切換深色模式";
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) metaTheme.setAttribute("content", isDark ? "#141312" : "#D94126");
 }
@@ -142,19 +140,19 @@ function syncHeaderAndBanner() {
   const hasKey = Boolean(state.settings.apiKey?.trim());
   const badge = $("statusBadge");
   const banner = $("apiBanner");
+  const keyDot = $("settingsKeyDot");
 
   if (hasKey) {
-    badge.textContent = `Gemini · ${state.settings.model}`;
+    badge.textContent = `Gemini 就緒 · ${state.settings.model}`;
     badge.classList.add("ready");
     banner.classList.add("hidden");
+    keyDot.classList.add("hidden");
   } else {
-    badge.textContent = "未設 API Key · 短句可用";
+    badge.textContent = "未設 API Key（短句庫離線可用）";
     badge.classList.remove("ready");
     banner.classList.remove("hidden");
+    keyDot.classList.remove("hidden");
   }
-
-  $("btnShowGuide").classList.toggle("active-pill", state.settings.showGuide);
-  $("guideBadgeText").textContent = "あ/abc";
 }
 
 function switchTab(tab) {
@@ -954,27 +952,19 @@ async function handleFetchModels() {
 =========================== */
 function bindEvents() {
   // Bottom Nav
-  document.querySelectorAll(".nav-item").forEach((btn) => {
+  document.querySelectorAll(".nav-item[data-tab]").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
 
-  // Topbar & Banner
-  $("btnToggleTheme").addEventListener("click", () => {
-    state.settings.darkMode = !state.settings.darkMode;
-    saveSettings();
-    applyTheme();
-    showToast(state.settings.darkMode ? "已切換深色模式 🌙" : "已切換淺色模式 ☀️");
-  });
+  // Settings Triggers
   $("btnOpenSettings").addEventListener("click", openSettingsModal);
   $("btnBannerSetup").addEventListener("click", openSettingsModal);
-  $("btnShowGuide").addEventListener("click", () => {
-    state.settings.showGuide = !state.settings.showGuide;
+
+  // Instant Dark Mode preview inside Settings
+  $("chkDarkMode").addEventListener("change", () => {
+    state.settings.darkMode = $("chkDarkMode").checked;
     saveSettings();
-    syncHeaderAndBanner();
-    if (state.lastResult) renderMainResult(state.lastResult);
-    renderHistory();
-    renderPhrases();
-    showToast(state.settings.showGuide ? "已顯示平假名與羅馬音" : "已隱藏讀音標註");
+    applyTheme();
   });
 
   // Direction & Tone
