@@ -191,9 +191,10 @@
 
         <!-- Center Divider Bar -->
         <div class="f2f-divider">
+          <button type="button" class="divider-chip active" id="btnF2FConfirm" data-on="true" title="講完先入草稿框比你檢查修改，再撳發送">✋ 確認再發：開</button>
           <button type="button" class="divider-chip" id="btnF2FAutoSpeak" data-on="true">🔊 自動朗讀：開</button>
-          <button type="button" class="divider-chip" id="btnF2FClear">🗑️ 清除對話</button>
           <button type="button" class="divider-chip" id="btnF2FEngine">🎙️ Gemini 錄音</button>
+          <button type="button" class="divider-chip" id="btnF2FClear">🗑️ 清除</button>
         </div>
 
         <!-- Bottom Half: Cantonese User -->
@@ -206,12 +207,23 @@
               </div>
             </div>
             <div class="f2f-display" id="f2fYueDisplay">
-              <div class="f2f-placeholder">撳下面個掣講廣東話，系統會即時譯成日文並讀畀對方聽</div>
+              <div class="f2f-placeholder">講完廣東話會先顯示喺下面草稿框畀你檢查修改，再撳「翻譯發送」</div>
             </div>
-            <div class="f2f-controls">
+            <div class="f2f-draft-wrap" id="f2fDraftWrap">
+              <textarea
+                id="f2fYueInput"
+                class="f2f-draft-input"
+                rows="2"
+                placeholder="講完會落入呢度方便修改錯字，或者直接打廣東話…"
+              ></textarea>
+              <button type="button" class="f2f-draft-clear hidden" id="btnF2FDraftClear" title="清空草稿" aria-label="清空草稿">✕</button>
+            </div>
+            <div class="f2f-controls f2f-controls-dual">
               <button type="button" class="f2f-mic-btn yue" id="btnF2FMicYue">
-                <span class="mic-dot"></span>
-                <span id="f2fMicYueText">🎤 撳掣講廣東話</span>
+                <span id="f2fMicYueText">🎤 講廣東話</span>
+              </button>
+              <button type="button" class="f2f-send-btn" id="btnF2FSendYue">
+                <span>📤 翻譯發送</span>
               </button>
             </div>
           </div>

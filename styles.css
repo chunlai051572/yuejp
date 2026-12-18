@@ -801,11 +801,13 @@ html, body {
 }
 
 .f2f-top {
+  flex: 0.9;
   border-color: var(--f2f-top-border);
   background: var(--f2f-top-bg);
 }
 
 .f2f-bottom {
+  flex: 1.15;
   border-color: var(--f2f-bottom-border);
   background: var(--f2f-bottom-bg);
 }
@@ -904,20 +906,100 @@ html, body {
   justify-content: center;
 }
 
+.f2f-controls-dual {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.f2f-draft-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.f2f-draft-input {
+  width: 100%;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  padding: 8px 32px 8px 11px;
+  font-family: inherit;
+  font-size: 14.5px;
+  line-height: 1.4;
+  background: var(--surface);
+  color: var(--text);
+  resize: none;
+  outline: none;
+}
+
+.f2f-draft-input:focus {
+  border-color: var(--indigo);
+}
+
+.f2f-draft-input::placeholder {
+  color: var(--placeholder);
+  font-size: 13px;
+}
+
+.f2f-draft-clear {
+  position: absolute;
+  right: 7px;
+  top: 7px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: none;
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .f2f-mic-btn {
   width: 100%;
   border: none;
-  border-radius: 14px;
-  padding: 13px 16px;
+  border-radius: 13px;
+  padding: 11px 12px;
   font-family: inherit;
-  font-size: 15.5px;
+  font-size: 14.5px;
   font-weight: 800;
   color: #fff;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
+}
+
+.f2f-send-btn {
+  width: 100%;
+  border: none;
+  border-radius: 13px;
+  padding: 11px 12px;
+  font-family: inherit;
+  font-size: 14.5px;
+  font-weight: 800;
+  background: var(--torii);
+  color: #fff;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: opacity 0.15s, transform 0.1s;
+}
+
+.f2f-send-btn:active {
+  transform: scale(0.97);
+}
+
+.f2f-send-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .f2f-mic-btn.jp {
@@ -937,7 +1019,7 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: wrap;
 }
 
@@ -946,11 +1028,17 @@ html, body {
   background: var(--surface);
   color: var(--text);
   border-radius: 999px;
-  padding: 5px 10px;
+  padding: 4px 9px;
   font-family: inherit;
   font-size: 11.5px;
   font-weight: 700;
   cursor: pointer;
+}
+
+.divider-chip.active {
+  border-color: var(--indigo);
+  background: var(--indigo-soft);
+  color: var(--indigo-dark);
 }
 
 /* TAB 3: Camera / Menu */

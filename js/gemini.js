@@ -197,6 +197,29 @@ export async function translateText({ apiKey, model, text, direction, tone = "po
   });
 }
 
+export async function transcribeAudio({ apiKey, model, base64Audio, mimeType, lang = "yue" }) {
+  const sys =
+    lang === "ja"
+      ? '你係精準嘅日語語音轉寫助手。請準確轉寫錄音中嘅日文，只輸出嚴格 JSON：{"text": "轉寫出嚟嘅日文（聽唔清就留空字串）"}'
+      : '你係精準嘅香港廣東話口語語音轉寫助手。請用自然香港廣東話口語（例如：唔該、走冰、有冇位、幾錢）準確轉寫錄音內容，只輸出嚴格 JSON：{"text": "轉寫出嚟嘅廣東話（聽唔清就留空字串）"}';
+
+  return callGemini({
+    apiKey,
+    model,
+    systemInstruction: sys,
+    parts: [
+      {
+        inline_data: {
+          mime_type: mimeType || "audio/webm",
+          data: base64Audio,
+        },
+      },
+      { text: "請準確轉寫呢段錄音文字。" },
+    ],
+    temperature: 0.1,
+  });
+}
+
 export async function translateAudio({ apiKey, model, base64Audio, mimeType, direction, tone = "polite" }) {
   const dirInstruction =
     direction === "yue-to-ja"

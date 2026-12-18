@@ -2,6 +2,7 @@ import {
   DEFAULT_GEMINI_MODEL,
   PRESET_GEMINI_MODELS,
   translateText,
+  transcribeAudio,
   translateAudio,
   translateImage,
   fetchAvailableModels,
@@ -81,6 +82,7 @@ const state = {
   lastResult: null,
   f2fRotated: true,
   f2fAutoSpeak: true,
+  f2fConfirmBeforeSend: true,
   f2fLastJp: "",
   f2fLastYue: "",
   camMode: "menu",
@@ -361,7 +363,7 @@ function clearRecordingVisuals() {
   syncDirectionUI();
 
   $("btnF2FMicYue").classList.remove("recording");
-  $("f2fMicYueText").textContent = "🎤 撳掣講廣東話";
+  $("f2fMicYueText").textContent = "🎤 講廣東話";
   $("btnF2FMicJp").classList.remove("recording");
   $("f2fMicJpText").textContent = "🎤 日本語で話す";
 }
@@ -390,7 +392,8 @@ async function toggleVoiceCapture(target) {
           $("sourceInput").value = text;
           $("btnClearInput").classList.toggle("hidden", !text);
         } else if (target === "f2f-yue") {
-          $("f2fYueDisplay").innerHTML = `<div class="f2f-text-sub">聽緊你講：${escapeHtml(text)}</div>`;
+          $("f2fYueInput").value = text;
+          $("btnF2FDraftClear").classList.toggle("hidden", !text);
         } else {
           $("f2fJpDisplay").innerHTML = `<div class="f2f-text-sub">聞き取り中：${escapeHtml(text)}</div>`;
         }
@@ -401,6 +404,11 @@ async function toggleVoiceCapture(target) {
         if (target === "main") {
           $("sourceInput").value = finalText;
           await runTextTranslation();
+        } else if (target === "f2f-yue" && state.f2fConfirmBeforeSend) {
+          $("f2fYueInput").value = finalText;
+          $("btnF2FDraftClear").classList.remove("hidden");
+          $("f2fYueInput").focus();
+          showToast("已辨識到草稿框，檢查／修改後撳「翻譯發送」");
         } else {
           await runF2FTextTranslation(finalText, direction);
         }
@@ -438,6 +446,8 @@ async function toggleVoiceCapture(target) {
           } finally {
             setTranslateLoading(false);
           }
+        } else if (target === "f2f-yue" && state.f2fConfirmBeforeSend) {
+          await runF2FTranscribeToDraft({ base64, mimeType });
         } else {
           await runF2FAudioTranslation({ base64, mimeType, direction });
         }
@@ -463,7 +473,7 @@ function setRecordingVisual(target, active, isLive) {
     $("recordingStatus").classList.remove("hidden");
   } else if (target === "f2f-yue") {
     $("btnF2FMicYue").classList.add("recording");
-    $("f2fMicYueText").textContent = isLive ? "⏹️ 聆聽中… 講完自動譯" : "⏹️ 錄音中… 再撳停止";
+    $("f2fMicYueText").textContent = isLive ? "⏹️ 聆聽中…" : "⏹️ 停止錄音";
   } else if (target === "f2f-jp") {
     $("btnF2FMicJp").classList.add("recording");
     $("f2fMicJpText").textContent = isLive ? "⏹️ 聞き取り中…" : "⏹️ 録音中… タップで停止";
@@ -473,6 +483,52 @@ function setRecordingVisual(target, active, isLive) {
 /* ===========================
    Tab 2: Face-to-Face Split Screen
 =========================== */
+async function runF2FTranscribeToDraft({ base64, mimeType }) {
+  $("btnF2FSendYue").disabled = true;
+  $("f2fYueInput").placeholder = "Gemini 轉寫錄音中，等一陣…";
+  try {
+    const res = await transcribeAudio({
+      apiKey: state.settings.apiKey,
+      model: state.settings.model,
+      base64Audio: base64,
+      mimeType,
+      lang: "yue",
+    });
+    const text = (res?.text || "").trim();
+    if (!text) {
+      showToast("聽唔清楚，請靠近啲再講一次");
+      return;
+    }
+    $("f2fYueInput").value = text;
+    $("btnF2FDraftClear").classList.remove("hidden");
+    $("f2fYueInput").focus();
+    showToast("已轉寫到草稿框，確認冇錯再撳「翻譯發送」");
+  } catch (err) {
+    showToast(err.message || "語音轉寫失敗", 4200);
+  } finally {
+    $("btnF2FSendYue").disabled = false;
+    $("f2fYueInput").placeholder = "講完會落入呢度方便修改錯字，或者直接打廣東話…";
+  }
+}
+
+async function sendF2FDraft() {
+  const text = $("f2fYueInput").value.trim();
+  if (!text) {
+    showToast("請先撳「講廣東話」或者輸入想講嘅內容");
+    return;
+  }
+  if (!ensureApiKey()) return;
+
+  $("btnF2FSendYue").disabled = true;
+  try {
+    await runF2FTextTranslation(text, "yue-to-ja");
+    $("f2fYueInput").value = "";
+    $("btnF2FDraftClear").classList.add("hidden");
+  } finally {
+    $("btnF2FSendYue").disabled = false;
+  }
+}
+
 async function runF2FTextTranslation(text, direction) {
   setF2FLoading(direction);
   try {
@@ -1014,6 +1070,31 @@ function bindEvents() {
 
   // Tab 2: Face-to-Face
   $("btnF2FMicYue").addEventListener("click", () => toggleVoiceCapture("f2f-yue"));
+  $("btnF2FSendYue").addEventListener("click", sendF2FDraft);
+  $("f2fYueInput").addEventListener("input", () => {
+    $("btnF2FDraftClear").classList.toggle("hidden", !$("f2fYueInput").value.trim());
+  });
+  $("f2fYueInput").addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      e.preventDefault();
+      sendF2FDraft();
+    }
+  });
+  $("btnF2FDraftClear").addEventListener("click", () => {
+    $("f2fYueInput").value = "";
+    $("btnF2FDraftClear").classList.add("hidden");
+    $("f2fYueInput").focus();
+  });
+  $("btnF2FConfirm").addEventListener("click", () => {
+    state.f2fConfirmBeforeSend = !state.f2fConfirmBeforeSend;
+    $("btnF2FConfirm").classList.toggle("active", state.f2fConfirmBeforeSend);
+    $("btnF2FConfirm").textContent = state.f2fConfirmBeforeSend ? "✋ 確認再發：開" : "⚡ 講完即譯";
+    showToast(
+      state.f2fConfirmBeforeSend
+        ? "講完會先放落草稿框畀你修改，再撳「翻譯發送」"
+        : "已切換為講完即時翻譯發送"
+    );
+  });
   $("btnF2FMicJp").addEventListener("click", () => toggleVoiceCapture("f2f-jp"));
   $("btnToggleRotate").addEventListener("click", () => {
     state.f2fRotated = !state.f2fRotated;
@@ -1026,8 +1107,10 @@ function bindEvents() {
   $("btnF2FClear").addEventListener("click", () => {
     state.f2fLastJp = "";
     state.f2fLastYue = "";
+    $("f2fYueInput").value = "";
+    $("btnF2FDraftClear").classList.add("hidden");
     $("f2fJpDisplay").innerHTML = `<div class="f2f-placeholder">下のボタンを押して、日本語で話してください</div>`;
-    $("f2fYueDisplay").innerHTML = `<div class="f2f-placeholder">撳下面個掣講廣東話，系統會即時譯成日文並讀畀對方聽</div>`;
+    $("f2fYueDisplay").innerHTML = `<div class="f2f-placeholder">講完廣東話會先顯示喺下面草稿框畀你檢查修改，再撳「翻譯發送」</div>`;
   });
   $("btnSpeakF2FJp").addEventListener("click", () => {
     if (state.f2fLastJp) speakText(state.f2fLastJp, "ja", state.settings.speechRate);
